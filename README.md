@@ -62,6 +62,7 @@ eadk-skills/
 
 - 自动识别 Windows / Linux 与 CPU 架构。
 - 查询并下载 EADK SSH Bridge 最新 Release，校验版本。
+- 下载默认官方 GitHub 直连；受限网络通过 `EADK_SSH_BRIDGE_MIRROR` 显式指定可信镜像，不使用隐式第三方代理。
 - Windows 默认安装到 `C:\Program Files\ssh-bridge`，配置放到 `%USERPROFILE%\.ssh-bridge`。
 - Linux 默认安装到 `/opt/ssh-bridge`，配置放到 `$HOME/.ssh-bridge`。
 - Windows 写当前用户登录自启；Linux 写 systemd 或 XDG autostart。

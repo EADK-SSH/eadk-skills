@@ -85,6 +85,7 @@ python3 "<skill>/scripts/install_ssh_bridge.py" --json
 结果判断：
 
 - `ok=true` 且 `health_ok=true`、`homepage_ok=true`：安装成功。
+- `--no-start` 时 `ok=true` 只代表解包/配置写入成功，`health_ok`/主页未测；不要当成已启动。
 - `fallback_reason` 非空：没有提权，实际装到了用户目录；回复时必须说实际目录。
 - `ok=false`：读 `log_tail`，不要谎称成功。
 
@@ -94,6 +95,10 @@ python3 "<skill>/scripts/install_ssh_bridge.py" --json
 - Windows x86_64：`windows_x86_64`
 - Linux x86_64：`linux_x86_64`；aarch64：`linux_aarch64`
 - 默认只走官方 GitHub 直连；受限网络可显式设置 `EADK_SSH_BRIDGE_MIRROR` 指向自建/可信镜像，不做隐式第三方代理。
+  ```powershell
+  $env:EADK_SSH_BRIDGE_MIRROR = "https://<可信镜像>"
+  ```
+- 如果镜像只是反向代理 GitHub，脚本会拼成 `<mirror>/<原始 GitHub URL>`；先用 `curl -I` 验证该拼法可用。
 
 ### 1.4 Linux 兼容性（重要）
 

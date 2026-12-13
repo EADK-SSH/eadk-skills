@@ -110,7 +110,7 @@ def download(url: str, dest: Path, timeout: int = 900) -> None:
         if curl:
             cmd = [
                 curl, "-L", "--fail", "--retry", "1", "--retry-delay", "2",
-                "--connect-timeout", "15", "--max-time", str(30 if idx == 0 else timeout),
+                "--connect-timeout", "15", "--max-time", str(timeout),
                 "-o", str(dest), u,
             ]
             print(f"[download] {u}", file=sys.stderr)
@@ -705,7 +705,8 @@ def install(args) -> dict:
         home_ok = bool(home_status == 200 and len(home_body) > 100)
         html_marker = b"EADK" in home_body or b"<!doctype" in home_body.lower() or b"<html" in home_body.lower()
         result = {
-            "ok": bool(health and home_ok and html_marker),
+            # --no-start 只验证解包/配置写入；此时没有 health/homepage 可测。
+            "ok": bool(args.no_start or (health and home_ok and html_marker)),
             "system": system,
             "arch": arch,
             "version": version,
