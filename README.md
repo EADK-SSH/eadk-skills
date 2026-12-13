@@ -63,20 +63,20 @@ eadk-skills/
 - 自动识别 Windows / Linux 与 CPU 架构。
 - 查询并下载 EADK SSH Bridge 最新 Release，校验版本。
 - 下载默认官方 GitHub 直连；受限网络通过 `EADK_SSH_BRIDGE_MIRROR` 显式指定可信镜像，不使用隐式第三方代理。
-- Windows 默认安装到 `C:\Program Files\ssh-bridge`，配置放到 `%USERPROFILE%\.ssh-bridge`。
-- Linux 默认安装到 `/opt/ssh-bridge`，配置放到 `$HOME/.ssh-bridge`。
-- Windows 写当前用户登录自启；Linux 写 systemd 或 XDG autostart。
-- 安装后检查 `/health` 和主页，返回可访问地址。
+- Windows 默认安装到 `C:\Program Files\ssh-bridge`，配置放到 `%USERPROFILE%\.ssh-bridge`，并创建桌面快捷方式（目标 `ssh_bridge_desktop.exe`）。
+- Linux 默认使用 `.deb`/`.rpm` 包：程序在 `/usr/bin`，配置在 `/etc/ssh-bridge`，服务为 `ssh-bridge-manager.service`；只有显式 `--zip`/自定义目录才装到 `/opt` + `$HOME/.ssh-bridge`。
+- Windows 写当前用户登录自启；Linux 包由 systemd 启用并启动，便携 zip 才写 systemd/XDG autostart。
+- 安装后检查服务 active、`/health` 和主页，返回可访问地址。
 - 列出本机或远端主机的板子/SSH 通道，并可抓取单板控制方法。
 - 覆盖网页 Dashboard、HTTP API、板卡 CLI、日志、Agent 锁、按钮/继电器、TFTP/NFS/Share、TCP 转发、共享入站 SSH。
-- 升级支持产品自升级、Release 重装/回滚；卸载默认保留用户配置，支持 `--purge-config`。
+- 升级支持产品自升级、Release 重装/回滚；Linux 包用 deb/rpm 升级；卸载默认保留用户配置，支持 `--purge-config`。
 - 附带 Linux glibc/运行库兼容性、Windows 提权、端口冲突、ZMODEM 等排障说明。
 
 ## 安全约定
 
 - 仓库只放可复用的 Skill 文件，不提交真实配置、密码、Token、日志或设备私钥。
 - 示例配置中的主机名、端口和路径应使用占位符。
-- 安装/卸载脚本只操作带 EADK SSH Bridge 标记的目录，并在删除前校验目标路径。
+- Windows/便携 zip 的安装/卸载脚本只操作带 EADK SSH Bridge 标记的目录，并在删除前校验目标路径；Linux deb/rpm 通过系统包管理器安装/卸载。
 
 ## License
 

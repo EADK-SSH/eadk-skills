@@ -6,6 +6,7 @@ Stdlib-only. Prints a single JSON object with --json.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import platform
@@ -23,6 +24,10 @@ DEFAULT_MANIFEST = "https://raw.githubusercontent.com/EADK-SSH/ssh-bridge-releas
 PRODUCT_DIR = "ssh-bridge"
 VERSION_FILE = "VERSION.txt"
 CONFIG_NAME = "ssh_bridge_config.json"
+LINUX_PACKAGE = "ssh-bridge"
+LINUX_SERVICE = "ssh-bridge-manager.service"
+LINUX_CONFIG = Path("/etc/ssh-bridge") / CONFIG_NAME
+RELEASE_DOWNLOAD = "https://github.com/EADK-SSH/ssh-bridge-releases/releases/download"
 
 
 def mirror_url(url: str) -> str:
@@ -63,6 +68,250 @@ def is_windows() -> bool:
 
 def branch_for(system: str, arch: str) -> str:
     return f"{system}_{arch}"
+
+
+def version_key(value: str) -> str:
+    """Normalize deb/rpm version spellings: 20261212-082122 == 20261212.082122."""
+    return str(value or "").strip().replace(".", "-")
+
+
+def linux_package_kind() -> str:
+    """Choose the native package manager; deb on Debian/Ubuntu, rpm on Fedora/RHEL/SUSE."""
+    if shutil.which("apt-get") and shutil.which("dpkg"):
+        return "deb"
+    if shutil.which("rpm") and (shutil.which("dnf") or shutil.which("yum") or shutil.which("zypper")):
+        return "rpm"
+    raise RuntimeError("no supported Linux package manager (need apt/dpkg or dnf/yum/rpm)")
+
+
+def linux_package_asset(version: str, arch: str, kind: str) -> tuple[str, str]:
+    if kind == "deb":
+        pkg_arch = "arm64" if arch == "aarch64" else "amd64"
+        name = f"ssh-bridge_{version}_{pkg_arch}.deb"
+    else:
+        pkg_arch = "aarch64" if arch == "aarch64" else "x86_64"
+        name = f"ssh-bridge-{version.replace('-', '.')}-1.{pkg_arch}.rpm"
+    return name, f"{RELEASE_DOWNLOAD}/v{version}/{name}"
+
+
+def run_capture(cmd: list[str], timeout: int = 600, env: dict | None = None) -> tuple[int, str]:
+    proc = subprocess.run(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, errors="replace", timeout=timeout, env=env,
+    )
+    return proc.returncode, proc.stdout or ""
+
+
+def linux_package_installed(kind: str) -> bool:
+    try:
+        if kind == "deb":
+            rc, out = run_capture(
+                ["dpkg-query", "-W", "-f=${Status}", LINUX_PACKAGE], timeout=10
+            )
+            return rc == 0 and "install ok installed" in out
+        rc, out = run_capture(["rpm", "-q", LINUX_PACKAGE], timeout=10)
+        return rc == 0 and out.strip().startswith(LINUX_PACKAGE)
+    except Exception:
+        return False
+
+
+def linux_service_status() -> tuple[bool, bool]:
+    if not shutil.which("systemctl"):
+        return False, False
+    active = run_capture(["systemctl", "is-active", "--quiet", LINUX_SERVICE], timeout=10)[0] == 0
+    enabled = run_capture(["systemctl", "is-enabled", "--quiet", LINUX_SERVICE], timeout=10)[0] == 0
+    return active, enabled
+
+
+def install_linux_package(version: str, arch: str, args) -> dict:
+    if os.geteuid() != 0:
+        raise PermissionError("Linux deb/rpm install requires root; rerun with sudo")
+    kind = linux_package_kind()
+    pkg_name, url = linux_package_asset(version, arch, kind)
+    work = Path(tempfile.mkdtemp(prefix="eadk-package-"))
+    log_tail = ""
+    try:
+        pkg_path = work / pkg_name
+        download(url, pkg_path)
+        if kind == "deb":
+            rc, out = run_capture(["dpkg-deb", "-f", str(pkg_path), "Version"], timeout=30)
+            if rc != 0:
+                raise RuntimeError(f"invalid deb package: {out[-500:]}")
+            pkg_version = (out.strip().splitlines() or [""])[0]
+        else:
+            rc, out = run_capture(["rpm", "-qp", "--qf", "%{VERSION}", str(pkg_path)], timeout=30)
+            if rc != 0:
+                raise RuntimeError(f"invalid rpm package: {out[-500:]}")
+            pkg_version = out.strip()
+        if version_key(pkg_version) != version_key(version):
+            raise RuntimeError(f"version mismatch: manifest={version}, package={pkg_version}")
+
+        env = os.environ.copy()
+        env["DEBIAN_FRONTEND"] = "noninteractive"
+        if kind == "deb":
+            rc, out = run_capture(["apt-get", "install", "-y", str(pkg_path)], timeout=900, env=env)
+            log_tail = out[-3000:]
+            if rc != 0:
+                rc, out = run_capture(["dpkg", "-i", str(pkg_path)], timeout=600, env=env)
+                log_tail += "\n" + out[-2000:]
+                rc2, out2 = run_capture(["apt-get", "-f", "install", "-y"], timeout=600, env=env)
+                log_tail += "\n" + out2[-2000:]
+                if rc != 0 and rc2 != 0:
+                    raise RuntimeError(f"deb install failed: {log_tail[-2000:]}")
+        else:
+            if shutil.which("dnf"):
+                cmd = ["dnf", "install", "-y", str(pkg_path)]
+            elif shutil.which("yum"):
+                cmd = ["yum", "localinstall", "-y", str(pkg_path)]
+            else:
+                cmd = ["rpm", "-Uvh", "--replacepkgs", str(pkg_path)]
+            rc, out = run_capture(cmd, timeout=900, env=env)
+            log_tail = out[-3000:]
+            if rc != 0:
+                raise RuntimeError(f"rpm install failed: {log_tail[-2000:]}")
+
+        if not linux_package_installed(kind):
+            raise RuntimeError(f"package manager reported success but {LINUX_PACKAGE} is not installed")
+
+        config_path = LINUX_CONFIG
+        config_backup = None
+        if config_path.is_file() and (args.port or args.inbound_port):
+            data = load_json(config_path)
+            changed = False
+            if args.port:
+                data.setdefault("default", {})["http_port"] = int(args.port)
+                changed = True
+            if args.inbound_port:
+                data.setdefault("inbound_ssh", {})["port"] = int(args.inbound_port)
+                changed = True
+            if changed:
+                config_backup = config_path.with_name(
+                    config_path.name + ".bak-install-" + time.strftime("%Y%m%d-%H%M%S")
+                )
+                shutil.copy2(config_path, config_backup)
+                save_json(config_path, data)
+
+        # The package postinst enables/starts ssh-bridge-manager.service. For a
+        # no-start test, stop it again; for no-enable, disable without masking it.
+        if args.no_start:
+            if shutil.which("systemctl"):
+                run_capture(["systemctl", "stop", LINUX_SERVICE], timeout=30)
+                if args.no_enable:
+                    run_capture(["systemctl", "disable", LINUX_SERVICE], timeout=30)
+            active, enabled = linux_service_status()
+        else:
+            if shutil.which("systemctl"):
+                run_capture(["systemctl", "daemon-reload"], timeout=30)
+                if not args.no_enable:
+                    run_capture(["systemctl", "enable", LINUX_SERVICE], timeout=30)
+                run_capture(["systemctl", "restart", LINUX_SERVICE], timeout=60)
+                if args.no_enable:
+                    run_capture(["systemctl", "disable", LINUX_SERVICE], timeout=30)
+                active, enabled = linux_service_status()
+                if not active:
+                    raise RuntimeError("ssh-bridge-manager.service is not active after package install")
+            else:
+                # Non-systemd containers are outside the packaged service model.
+                raise RuntimeError("systemd is required for deb/rpm service installation")
+
+        config_data = load_json(config_path) if config_path.is_file() else {}
+        port = int(config_data.get("default", {}).get("http_port") or 18081)
+        health = wait_health(port, 40) if not args.no_start else None
+        home_status, home_body, home_error = None, b"", "skipped by --no-start"
+        if not args.no_start:
+            if not health:
+                home_error = "health check failed"
+            else:
+                try:
+                    home_status, home_body = http_get(f"http://127.0.0.1:{port}/", timeout=8)
+                    home_error = None
+                except Exception as exc:  # noqa: BLE001
+                    home_error = repr(exc)
+        home_ok = bool(home_status == 200 and len(home_body) > 100)
+        html_marker = b"EADK" in home_body or b"<!doctype" in home_body.lower() or b"<html" in home_body.lower()
+        ok = bool(args.no_start or (health and home_ok and html_marker))
+        if not args.no_enable and not enabled:
+            ok = False
+        if not ok:
+            log_tail = (log_tail + "\n" + (home_error or "")).strip()
+        result = {
+            "ok": ok,
+            "system": "linux",
+            "arch": arch,
+            "version": version,
+            "install_method": kind,
+            "package_manager": kind,
+            "package_name": pkg_name,
+            "package_path": None,
+            "package_asset": pkg_name,
+            "install_dir": "/usr/bin",
+            "config_path": str(config_path),
+            "config_backup": str(config_backup) if config_backup else None,
+            "http_port": port,
+            "url": f"http://127.0.0.1:{port}/",
+            "lan_url": f"http://{lan_ip()}:{port}/" if lan_ip() else None,
+            "health_ok": bool(health),
+            "homepage_status": home_status,
+            "homepage_ok": home_ok and html_marker,
+            "homepage_error": home_error,
+            "enabled": enabled,
+            "enable_kind": "systemd system (package service)",
+            "service": LINUX_SERVICE,
+            "service_active": active,
+            "service_enabled": enabled,
+            "desktop_shortcut": None,
+            "shortcuts_created": [],
+            "shortcut_error": None,
+            "started_pid": None,
+            "stopped_pids": [],
+            "fallback_reason": None,
+            "manager": "/usr/bin/ssh_bridge_manager",
+        }
+        if not ok and log_tail:
+            result["log_tail"] = log_tail[-3000:]
+        return result
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def uninstall_linux_package(args, kind: str) -> dict:
+    if os.geteuid() != 0:
+        raise PermissionError("Linux package uninstall requires root; rerun with sudo")
+    if shutil.which("systemctl"):
+        run_capture(["systemctl", "stop", LINUX_SERVICE], timeout=30)
+        run_capture(["systemctl", "disable", LINUX_SERVICE], timeout=30)
+    if kind == "deb":
+        action = "purge" if args.purge_config else "remove"
+        rc, out = run_capture(["apt-get", action, "-y", LINUX_PACKAGE], timeout=600,
+                              env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"})
+    else:
+        if shutil.which("dnf"):
+            cmd = ["dnf", "remove", "-y", LINUX_PACKAGE]
+        elif shutil.which("yum"):
+            cmd = ["yum", "remove", "-y", LINUX_PACKAGE]
+        else:
+            cmd = ["rpm", "-e", LINUX_PACKAGE]
+        rc, out = run_capture(cmd, timeout=600)
+        if args.purge_config and LINUX_CONFIG.is_file():
+            try:
+                LINUX_CONFIG.unlink()
+            except OSError:
+                pass
+    errors = [] if rc == 0 else [f"package remove failed: {out[-1500:]}"]
+    config_preserved = LINUX_CONFIG.is_file()
+    return {
+        "ok": not errors and not linux_package_installed(kind),
+        "action": "uninstall",
+        "system": "linux",
+        "install_method": kind,
+        "removed_install": not linux_package_installed(kind),
+        "stopped_pids": [],
+        "autostart_removed": [LINUX_SERVICE],
+        "config_path": str(LINUX_CONFIG),
+        "config_preserved": config_preserved,
+        "config_removed": [] if config_preserved else [str(LINUX_CONFIG)],
+        "errors": errors,
+    }
 
 
 def free_port(start: int, host: str = "127.0.0.1") -> int:
@@ -317,6 +566,75 @@ def prepare_config(example: Path, config_path: Path, work_dir: Path, log_dir: Pa
     return data, created, backup
 
 
+def _powershell_encoded(script: str, env: dict) -> tuple[int, str]:
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    proc = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+         "-EncodedCommand", encoded],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        errors="replace", timeout=45, env=env,
+    )
+    return proc.returncode, proc.stdout or ""
+
+
+def create_windows_desktop_shortcut(target: Path, install_dir: Path) -> Path:
+    """Create the user's Desktop shortcut to ssh_bridge_desktop.exe."""
+    if not target.is_file():
+        raise RuntimeError(f"desktop executable missing: {target}")
+    script = r'''
+$ProgressPreference = 'SilentlyContinue'
+$desktop = [Environment]::GetFolderPath('Desktop')
+if (-not $desktop) { $desktop = Join-Path $env:USERPROFILE 'Desktop' }
+if (-not (Test-Path -LiteralPath $desktop)) { New-Item -ItemType Directory -Path $desktop | Out-Null }
+$lnk = Join-Path $desktop 'EADK SSH Bridge.lnk'
+$ws = New-Object -ComObject WScript.Shell
+$s = $ws.CreateShortcut($lnk)
+$s.TargetPath = $env:EADK_SHORTCUT_TARGET
+$s.WorkingDirectory = $env:EADK_SHORTCUT_WORKDIR
+$s.IconLocation = "$env:EADK_SHORTCUT_TARGET,0"
+$s.Description = 'EADK SSH Bridge'
+$s.Save()
+Write-Output $lnk
+'''
+    env = os.environ.copy()
+    env["EADK_SHORTCUT_TARGET"] = str(target)
+    env["EADK_SHORTCUT_WORKDIR"] = str(install_dir)
+    rc, out = _powershell_encoded(script, env)
+    if rc != 0:
+        raise RuntimeError(f"desktop shortcut creation failed: {out[-800:]}")
+    lines = [line.strip() for line in out.splitlines() if line.strip()]
+    if not lines:
+        raise RuntimeError("desktop shortcut creation returned no path")
+    result = Path(lines[-1])
+    if not result.is_file():
+        raise RuntimeError(f"desktop shortcut not found after creation: {result}")
+    return result
+
+
+def remove_windows_shortcut(install_dir: Path) -> list[str]:
+    """Remove only shortcuts whose target is inside this install directory."""
+    script = r'''
+$ProgressPreference = 'SilentlyContinue'
+$desktop = [Environment]::GetFolderPath('Desktop')
+if (-not $desktop) { $desktop = Join-Path $env:USERPROFILE 'Desktop' }
+$lnk = Join-Path $desktop 'EADK SSH Bridge.lnk'
+if (Test-Path -LiteralPath $lnk) {
+  $ws = New-Object -ComObject WScript.Shell
+  $target = $ws.CreateShortcut($lnk).TargetPath
+  if ($target -and ($target.StartsWith($env:EADK_INSTALL_DIR, [StringComparison]::OrdinalIgnoreCase))) {
+    Remove-Item -LiteralPath $lnk -Force
+    Write-Output $lnk
+  }
+}
+'''
+    env = os.environ.copy()
+    env["EADK_INSTALL_DIR"] = str(install_dir)
+    rc, out = _powershell_encoded(script, env)
+    if rc != 0:
+        return []
+    return [line.strip() for line in out.splitlines() if line.strip()]
+
+
 def write_windows_autostart(manager: Path, config: Path) -> Path:
     startup = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup"
     startup.mkdir(parents=True, exist_ok=True)
@@ -499,6 +817,13 @@ def purge_config_files(config_path: Path) -> list[str]:
 
 def uninstall(args) -> dict:
     system = args.system or ("windows" if is_windows() else "linux")
+    if system == "linux" and os.name != "nt":
+        try:
+            kind = linux_package_kind()
+        except Exception:
+            kind = None
+        if kind and linux_package_installed(kind):
+            return uninstall_linux_package(args, kind)
     install_dir = resolve_install_dir(args, system)
     if not has_install_marker(install_dir):
         raise RuntimeError(f"not an ssh-bridge install directory: {install_dir}")
@@ -520,6 +845,7 @@ def uninstall(args) -> dict:
         time.sleep(1.5)
     autostart_removed = remove_windows_autostart(install_dir) if system == "windows" \
         else remove_linux_autostart(install_dir)
+    shortcuts_removed = remove_windows_shortcut(install_dir) if system == "windows" else []
     config_removed = purge_config_files(config_path) if args.purge_config else []
 
     errors: list[str] = []
@@ -542,6 +868,7 @@ def uninstall(args) -> dict:
         "removed_install": removed_install,
         "stopped_pids": stopped,
         "autostart_removed": autostart_removed,
+        "shortcuts_removed": shortcuts_removed,
         "config_path": str(config_path),
         "config_preserved": config_path.is_file(),
         "config_removed": config_removed,
@@ -564,6 +891,12 @@ def install(args) -> dict:
     version = str(manifest.get("version") or "").strip()
     if not version:
         raise RuntimeError("manifest has no version")
+
+    # Linux default is the native deb/rpm package (fixed /usr/bin + /etc and
+    # systemd unit). --zip or a custom install/config dir keeps the portable
+    # zip path for offline/old-glibc systems.
+    if system == "linux" and os.name != "nt" and not args.zip and not args.install_dir and not args.config_dir:
+        return install_linux_package(version, arch, args)
 
     requested_install = Path(args.install_dir).expanduser() if args.install_dir else None
     if requested_install:
@@ -640,6 +973,15 @@ def install(args) -> dict:
         if not manager.exists():
             raise RuntimeError(f"manager missing after install: {manager}")
 
+        desktop_shortcut = None
+        shortcut_error = None
+        if system == "windows" and not args.no_shortcut:
+            desktop_exe = install_dir / "ssh_bridge_desktop.exe"
+            try:
+                desktop_shortcut = create_windows_desktop_shortcut(desktop_exe, install_dir)
+            except Exception as exc:  # noqa: BLE001
+                shortcut_error = repr(exc)
+
         config_data, created, backup = prepare_config(
             pkg / "ssh_bridge_config.json.example", config_path, work_dir, log_dir,
             args.port, args.inbound_port,
@@ -706,8 +1048,9 @@ def install(args) -> dict:
         html_marker = b"EADK" in home_body or b"<!doctype" in home_body.lower() or b"<html" in home_body.lower()
         result = {
             # --no-start 只验证解包/配置写入；此时没有 health/homepage 可测。
-            "ok": bool(args.no_start or (health and home_ok and html_marker)),
+            "ok": bool((args.no_start or (health and home_ok and html_marker)) and not shortcut_error),
             "system": system,
+            "install_method": "zip",
             "arch": arch,
             "version": version,
             "install_dir": str(install_dir),
@@ -723,6 +1066,9 @@ def install(args) -> dict:
             "homepage_error": home_error,
             "enabled": enabled,
             "enable_kind": enable_kind,
+            "desktop_shortcut": str(desktop_shortcut) if desktop_shortcut else None,
+            "shortcuts_created": [str(desktop_shortcut)] if desktop_shortcut else [],
+            "shortcut_error": shortcut_error,
             "started_pid": getattr(start_proc, "pid", None),
             "stopped_pids": stopped,
             "fallback_reason": fallback_reason,
@@ -755,6 +1101,7 @@ def main(argv=None) -> int:
     parser.add_argument("--zip", help="use an already downloaded release zip")
     parser.add_argument("--no-start", action="store_true")
     parser.add_argument("--no-enable", action="store_true")
+    parser.add_argument("--no-shortcut", action="store_true", help="skip Windows desktop shortcut (tests only)")
     parser.add_argument("--uninstall", action="store_true", help="stop and remove the installed program")
     parser.add_argument("--purge-config", action="store_true",
                         help="with --uninstall, also remove ssh_bridge_config.json and its install backups")

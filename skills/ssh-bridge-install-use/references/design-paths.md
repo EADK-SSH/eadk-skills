@@ -16,10 +16,12 @@
   Linux 白名单 `ssh_bridge_manager`、`ssh_bridge_updater`、`eadk-tunnel`、`run.sh`。
   永不碰 config/work/logs。
 
-## 由此推导的安装决策
+## 当前安装决策
 
-- 配置目录固定为 `%USERPROFILE%\.ssh-bridge` / `$HOME/.ssh-bridge`，与安装目录分离。
+- Windows：zip 装到 `C:\Program Files\ssh-bridge`（无提权回退 `%LOCALAPPDATA%\Programs\ssh-bridge`），配置放 `%USERPROFILE%\.ssh-bridge`；安装器创建桌面快捷方式，目标 `ssh_bridge_desktop.exe`，并用 Startup VBS 实现当前用户登录自启。
+- Linux 默认：优先使用发行版 `.deb`/`.rpm`，程序在 `/usr/bin`，配置在 `/etc/ssh-bridge/ssh_bridge_config.json`，work/log 在 `/var/lib/ssh-bridge`；包内 `ssh-bridge-manager.service` 由 systemd 启用并启动。
+- Linux 便携 zip：仅当显式 `--zip`、`--install-dir` 或 `--config-dir` 时使用；装到 `/opt/ssh-bridge`（无 root 回退 `~/.local/opt/ssh-bridge`），配置放 `$HOME/.ssh-bridge`，由 Skill 生成 systemd/XDG 自启。
 - 若把 zip 便携包放到 `C:\Program Files\ssh-bridge`，必须把 `work_dir`/`log_dir` 改到用户可写目录，否则 Program Files 下无法写日志/工作区。
 - 安装器不复制 release 包中的 `work/`（当前官方 Windows 包内含测试日志 `bridge_trace.log`、`shell_trace.log`，不应进入 Program Files）。
 - Windows 没有官方 MSI/EXE 安装器；本 Skill 用 zip 便携包做系统目录安装，并用当前用户 Startup VBS 实现登录自启。
-- Linux 的 deb/rpm 是 `/usr/bin` + systemd；便携 zip 安装到 `/opt/ssh-bridge` 时由 Skill 生成 systemd unit，等价启用。
+- Linux 包安装使用 `/usr/bin` + systemd；便携 zip 安装到 `/opt/ssh-bridge` 时由 Skill 生成 systemd unit，等价启用。

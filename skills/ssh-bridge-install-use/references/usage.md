@@ -15,6 +15,8 @@
 | Tunnel 公网 HTTP | 18xxx | 仅网页手工启用，不写进 Agent Skill |
 | Tunnel 公网 SSH | 28xxx | 仅网页手工启用；映射共享入站口 |
 
+Linux 的 deb/rpm 安装是 `/usr/bin/ssh_bridge_manager` + `/etc/ssh-bridge/ssh_bridge_config.json` + `ssh-bridge-manager.service`；zip 便携安装才是 `/opt/ssh-bridge` + `$HOME/.ssh-bridge`。Windows zip 安装默认在 `C:\Program Files\ssh-bridge`，桌面快捷方式目标为 `ssh_bridge_desktop.exe`。
+
 三套“SSH”不要混：
 
 1. **共享入站 SSH**：`ssh -p 2222 <通道名>@<host>`，进入的是通道 ring（串口或 SSH-Link 的 PTY）。
@@ -79,7 +81,7 @@
 
 ## 3. Windows 原生桌面端
 
-`ssh_bridge_desktop.exe` 是 Win32 原生壳，不依赖 WebView2：
+`ssh_bridge_desktop.exe` 是 Win32 原生壳，不依赖 WebView2。默认安装会在桌面创建 `EADK SSH Bridge.lnk`，目标就是它；卸载时只删除指向本安装目录的快捷方式。
 
 - 三页：通道 / 文件 / 网络设备；控制中心 8 页：继电器、TFTP、NFS、TCP 转发、隧道、板卡按钮、单路绑定、Share 文件。
 - 终端：ANSI、回滚、选区、复制/粘贴、字体缩放、日志保存。
@@ -348,7 +350,18 @@ python "<skill>\scripts\install_ssh_bridge.py" --install-dir "<原安装目录>"
 
 ### 8.3 回滚
 
-保留上一版 zip 与配置备份；用 `--zip` 指向旧包、同一目录重装。跨大版本配置可能不兼容，先备份 `ssh_bridge_config.json`。不要用旧包覆盖 `.deb/.rpm` 的 `/usr/bin` 安装。
+保留上一版 Windows zip 或 Linux deb/rpm 和配置备份。Windows/便携用 `--zip` 指向旧包、同一目录重装；Linux 包用 `apt-get install -y ./*.deb` 或 `dnf downgrade`/安装旧 rpm。跨大版本配置可能不兼容，先备份 `ssh_bridge_config.json`。不要用旧包覆盖 `.deb/.rpm` 的 `/usr/bin` 安装。
+
+### 8.4 Linux deb/rpm 安装与升级
+
+默认 `sudo python3 install_ssh_bridge.py --json` 会按发行版选择 `.deb` 或 `.rpm`，包内路径固定：
+
+- 程序：`/usr/bin/ssh_bridge_manager`、`/usr/bin/eadk-tunnel`、`/usr/bin/ssh_bridge_updater`
+- 配置：`/etc/ssh-bridge/ssh_bridge_config.json`
+- 服务：`ssh-bridge-manager.service`
+- 工作/日志：`/var/lib/ssh-bridge`
+
+升级时重新运行安装器，或用包管理器安装同版本/新版本包；升级后必须验证 `systemctl is-active/is-enabled ssh-bridge-manager.service`、`/health` 和主页。旧 Ubuntu 21.04 的 glibc 2.33 不适合最新包，需用旧包或在目标系统源码构建。
 
 ## 9. 常见失败
 
@@ -364,9 +377,10 @@ python "<skill>\scripts\install_ssh_bridge.py" --install-dir "<原安装目录>"
 | TFTP 超时 | `bind_ip`/`serverip` 不同网段、防火墙、板 IP；看 `/tftp/status` |
 | ZMODEM 失败 | 板端未 `rz -y`；Windows 缺 `lrzsz/msys-2.0.dll`（退出码 3221225781） |
 | 网页升级无反应 | 看 `/system/update/status` 的 `phase/message`；查 `config.html` 是否加载 |
-| Linux 升级后 dead | updater 与 manager 同 cgroup；用产品自升级/systemd-run 方案，不要手工 kill |
-| Linux 启动报 GLIBC/共享库 | 最新包要 GLIBC≥2.34、`libssh.so.4`、`libcjson.so.1`；用 `.deb/.rpm` 或装依赖 |
-| Windows 装 Program Files 失败 | 未提权；用管理员 PowerShell，或接受 LocalAppData 回退 |
+| Linux 包安装失败 | 需要 root + systemd；看 `apt/dnf` 依赖/日志；`/etc/ssh-bridge` 是否可写 |
+| 服务 active 但网页打不开 | 核对 `/etc/ssh-bridge/ssh_bridge_config.json` 的 `http_port`、端口占用、`journalctl -u ssh-bridge-manager` |
+| Windows 桌面快捷方式未创建 | 确认 `ssh_bridge_desktop.exe` 在安装目录；默认 `%USERPROFILE%\Desktop`；测试不要加 `--no-shortcut` |
+| Linux 启动报 GLIBC/共享库 | 包也要求 GLIBC≥2.34；Ubuntu 21.04 用旧包/源码构建 |
 | 桌面端双击没反应 | 同目录缺后端/DLL；不要单独拷 exe |
 
 ## 10. 安全边界

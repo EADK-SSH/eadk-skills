@@ -44,9 +44,10 @@ python -c "import platform; print(platform.system(), platform.machine())"
 | 系统 | 程序目录 | 配置目录 |
 |---|---|---|
 | Windows | `C:\Program Files\ssh-bridge`（无提权回退 `%LOCALAPPDATA%\Programs\ssh-bridge`） | `%USERPROFILE%\.ssh-bridge` |
-| Linux | `/opt/ssh-bridge`（无 root 回退 `~/.local/opt/ssh-bridge`） | `$HOME/.ssh-bridge` |
+| Linux（deb/rpm 包） | `/usr/bin`（`ssh_bridge_manager`、`eadk-tunnel`、`ssh_bridge_updater`） | `/etc/ssh-bridge` |
+| Linux（便携 zip，仅 `--zip`/自定义目录） | `/opt/ssh-bridge`（无 root 回退 `~/.local/opt/ssh-bridge`） | `$HOME/.ssh-bridge` |
 
-配置文件固定为 `<配置目录>/ssh_bridge_config.json`。`work_dir`、`log_dir` 必须在可写目录；不要写进 `Program Files`。
+配置文件固定为 `<配置目录>/ssh_bridge_config.json`。Linux 包安装的配置是 `/etc/ssh-bridge/ssh_bridge_config.json`；`work_dir`、`log_dir` 必须在可写目录，包默认使用 `/var/lib/ssh-bridge`。Windows 的 `work_dir`、`log_dir` 不要写进 `Program Files`。
 
 ### 1.2 一条命令安装（自动选最新 Release）
 
@@ -61,31 +62,35 @@ python "<skill>\scripts\install_ssh_bridge.py" `
 ```
 
 ```bash
-# Linux root / systemd 系统级
+# Linux root：默认走 deb/rpm 包安装
 sudo python3 "<skill>/scripts/install_ssh_bridge.py" --json
 
-# Linux 普通用户（用户级 systemd 或 XDG 自启）
-python3 "<skill>/scripts/install_ssh_bridge.py" --json
+# Linux 普通用户不能装系统包；如需用户级便携 zip，显式指定 --zip
+python3 "<skill>/scripts/install_ssh_bridge.py" --zip "<release.zip>" --json
 ```
+
+- **Windows 默认创建桌面快捷方式** `%USERPROFILE%\Desktop\EADK SSH Bridge.lnk`，目标必须是 `ssh_bridge_desktop.exe`；测试时用 `--no-shortcut` 避免污染真实桌面。
+- **Linux 默认使用发行版包管理器**：Debian/Ubuntu 用 `.deb`，Fedora/RHEL/SUSE 用 `.rpm`；装包后由包内 `ssh-bridge-manager.service` 启用并启动服务，再验证 `/health` 与主页。`--zip` 或 `--install-dir`/`--config-dir` 才走 `/opt` 便携路径。
 
 安装器会：
 
-- 下载并校验 release zip（manifest 版本 == 包内 `VERSION.txt`）。
-- 复制程序，跳过包内 `work/` 和 `*.log`。
-- 不覆盖已有配置，只补空白的 `http_port`、`work_dir`、`log_dir`、`inbound_ssh.port`，并先备份 `*.bak-install-*`。
-- Windows 写 `%APPDATA%\...\Startup\EADK SSH Bridge.vbs` 当前用户登录自启；Linux 写 systemd（root 为 system，否则 user），不可用时回退 XDG autostart。
-- 启动 manager，验证 `/health` 与 `/`，返回 JSON。
+- Windows：下载并校验 release zip，复制程序，创建桌面快捷方式（目标是 `ssh_bridge_desktop.exe`），写当前用户 Startup VBS 自启。
+- Linux：默认下载并校验与 manifest 版本一致的 `.deb` 或 `.rpm`，用 `apt-get`/`dpkg` 或 `dnf`/`yum`/`rpm` 安装；包内 `ssh-bridge-manager.service` 负责 `enable` 和启动。
+- 便携 zip 模式：跳过包内 `work/` 和 `*.log`，复制程序；不覆盖已有配置，只补空白的 `http_port`、`work_dir`、`log_dir`、`inbound_ssh.port`，并先备份 `*.bak-install-*`。
+- Windows 自启：写 `%APPDATA%\...\Startup\EADK SSH Bridge.vbs`；Linux 包安装由 systemd 启用；便携 zip 才写 systemd/XDG。
+- 安装后启动或重启服务，验证 `/health` 与 `/`，返回 JSON；包安装失败时保留 `log_tail`，不要谎称成功。
 
 常用参数：
 
 | 参数 | 用途 |
 |---|---|
-| `--install-dir` / `--config-dir` | 指定安装/配置目录；升级时必须与旧实例一致 |
-| `--port` / `--inbound-port` | 新建配置的 HTTP / 共享 SSH 端口；不覆盖已有非空值 |
-| `--zip` | 用已下载的 release zip（离线/回滚/测试） |
+| `--install-dir` / `--config-dir` | 指定便携 zip 的安装/配置目录；Linux 包安装使用固定 `/usr/bin` + `/etc` |
+| `--port` / `--inbound-port` | 新建配置/包配置的 HTTP / 共享 SSH 端口；已有非空值不覆盖 |
+| `--zip` | 用已下载的 release zip（离线/回滚/便携） |
 | `--manifest` | 覆盖 `UPDATE.json` URL（镜像/测试） |
-| `--no-start` | 只解包，不启动 |
-| `--no-enable` | 不写自启；测试/临时实例用 |
+| `--no-start` | 只安装/解包，不启动或停止服务；包安装仍会写包 |
+| `--no-enable` | 不写自启/禁用 systemd；测试/临时实例用 |
+| `--no-shortcut` | Windows 测试时不创建桌面快捷方式 |
 | `--json` | 机器可读结果；Agent 必须读 |
 
 结果判断：
@@ -100,6 +105,10 @@ python3 "<skill>/scripts/install_ssh_bridge.py" --json
 - `https://raw.githubusercontent.com/EADK-SSH/ssh-bridge-releases/{branch}/UPDATE.json`
 - Windows x86_64：`windows_x86_64`
 - Linux x86_64：`linux_x86_64`；aarch64：`linux_aarch64`
+- Linux 包资产与 manifest 同版本：
+  - Debian/Ubuntu：`ssh-bridge_<version>_amd64.deb`（arm64 为 `_arm64.deb`）
+  - Fedora/RHEL：`ssh-bridge-<version 中 - 换成 .>-1.x86_64.rpm`（aarch64 为 `.aarch64.rpm`）
+  - 包安装后服务名固定为 `ssh-bridge-manager.service`
 - 默认只走官方 GitHub 直连；受限网络可显式设置 `EADK_SSH_BRIDGE_MIRROR` 指向自建/可信镜像，不做隐式第三方代理。
   ```powershell
   $env:EADK_SSH_BRIDGE_MIRROR = "https://<可信镜像>"
@@ -108,13 +117,11 @@ python3 "<skill>/scripts/install_ssh_bridge.py" --json
 
 ### 1.4 Linux 兼容性（重要）
 
-- 最新 zip 的二进制要求 `GLIBC_2.34`；Ubuntu 21.04（glibc 2.33）会报 `GLIBC_2.34 not found`。
-- 还依赖 `libssh.so.4`、`libcjson.so.1`；最小化 Ubuntu 先：
-  ```bash
-  sudo apt-get install -y libssh-4 libcjson1
-  ```
-- 老系统优先用 release 的 `.deb`/`.rpm`，或在目标系统源码构建；不要用 zip 硬覆盖系统包。
-- 测试/临时实例用 `--no-enable` + 非 18081 端口 + 临时配置，避免动生产。
+- Linux 默认 deb/rpm 包；包内依赖应包含 `libssh`、`libcjson`、`libssl`，由 `apt/dnf` 自动解析。
+- 包内二进制仍要求 `GLIBC_2.34`；Ubuntu 21.04（glibc 2.33）装包后可能报 `GLIBC_2.34 not found`。此时不要硬装最新包，改用目标系统可用的旧版包或在目标系统源码构建。
+- 包服务需要 systemd：确认 `systemctl is-system-running` 为 `running`；WSL 要在 `/etc/wsl.conf` 设 `systemd=true`。没有 systemd 的容器不适合包安装。
+- `--zip` 只用于离线/旧系统/便携；zip 不自带 `libssh.so.4`、`libcjson.so.1`，最小化 Ubuntu 先 `sudo apt-get install -y libssh-4 libcjson1`。
+- 测试/临时实例不要覆盖生产 `/etc/ssh-bridge`；优先在 WSL/测试机装包，或显式 `--zip` + 临时目录。
 
 ### 1.5 安装完成后的回复格式（简介必须在前）
 
@@ -127,9 +134,12 @@ python3 "<skill>/scripts/install_ssh_bridge.py" --json
 
 **已安装**
 - 版本：<version>
+- 安装方式：Windows zip / Linux deb / Linux rpm
 - 程序目录：<install_dir>（如发生回退，明确写 fallback_reason）
 - 配置：<config_path>
 - 开机启用：<enable_kind 或 否>
+- 服务：<service 或 无>（Linux 包必须写 `ssh-bridge-manager.service` 及其 active/enabled）
+- 桌面快捷方式：<desktop_shortcut 或 无>
 - 主页自检：通过 / 不通过
 
 **打开网页**
@@ -162,18 +172,24 @@ curl -s http://127.0.0.1:18081/health
 `latest` 表示已是最新，不要硬说升级成功；升级后必须验证版本、主页、通道和一条只读命令。  
 更新器只覆盖程序白名单，**不碰** `config`、`work/`、`logs/`；仍建议先备份配置。
 
-Linux CLI 可用 `ssh_bridge_manager update`；`.deb/.rpm` 也可用 `apt/dnf` 升级，但不要和 zip 覆盖混用。
+Linux 包安装优先用发行版包管理器升级：重新下载同版本/新版本 `.deb` 或 `.rpm`，执行 `apt-get install -y ./ssh-bridge_<version>_amd64.deb` 或 `dnf install -y ./ssh-bridge-<version>-1.x86_64.rpm`；不要让 zip 覆盖 `/usr/bin`。升级后同样检查 `ssh-bridge-manager.service`、`/health`、主页和通道。
 
 ### 2.2 用本 Skill 重装/升级
 
-同一安装目录、同一配置目录重跑安装器即可下载最新包、停旧进程、覆盖程序、保留配置：
+Windows 或 Linux 便携 zip：同一安装目录、同一配置目录重跑安装器，下载最新包、停旧进程、覆盖程序、保留配置：
 
 ```powershell
 python "<skill>\scripts\install_ssh_bridge.py" `
   --install-dir "<原安装目录>" --config-dir "<原配置目录>" --json
 ```
 
-离线/指定版本用 `--zip`；测试用 `--no-enable`。升级后逐项验证：
+Linux 包安装：不要传 `--install-dir`/`--config-dir`，直接重跑；脚本会下载同版本 `.deb`/`.rpm` 并走包管理器：
+
+```bash
+sudo python3 "<skill>/scripts/install_ssh_bridge.py" --json
+```
+
+包管理器升级会执行包内 `preuninstall/postinstall`，并由 `ssh-bridge-manager.service` 重新启动。升级后逐项验证：
 
 - `/health` 的 `version` 已变；
 - `/` 返回 200；
@@ -183,7 +199,7 @@ python "<skill>\scripts\install_ssh_bridge.py" `
 
 ### 2.3 回滚
 
-保留上一版 zip 和配置备份；用 `--zip` 指向旧包、同一目录重装。跨大版本配置可能不兼容，先备份 `ssh_bridge_config.json`。不要用旧 zip 覆盖 `.deb/.rpm` 的 `/usr/bin` 安装。
+保留上一版 Windows zip 或 Linux deb/rpm 和配置备份。Windows/便携用 `--zip` 指向旧包、同一目录重装；Linux 包用 `apt-get install -y ./*.deb` 或 `dnf downgrade`/安装旧 rpm，随后确认服务 active、`/health` 和主页。跨大版本配置可能不兼容，先备份 `ssh_bridge_config.json`。不要用旧 zip 覆盖 `.deb/.rpm` 的 `/usr/bin` 安装。
 
 ## 3. 卸载
 
@@ -197,6 +213,8 @@ python "<skill>\scripts\install_ssh_bridge.py" --uninstall --json
 sudo python3 "<skill>/scripts/install_ssh_bridge.py" --uninstall --json
 ```
 
+Linux 包安装会用 `apt-get remove`/`dnf remove` 删除 `ssh-bridge` 包，先 `systemctl stop/disable ssh-bridge-manager.service`；`--purge-config` 对 deb 使用 `apt-get purge`，对 rpm 额外删 `/etc/ssh-bridge/ssh_bridge_config.json`。Windows 会删指向本次安装目录的桌面快捷方式（不误删其他快捷方式）。
+
 指定目录或连配置一起清掉：
 
 ```powershell
@@ -208,9 +226,9 @@ python "<skill>\scripts\install_ssh_bridge.py" --uninstall `
 
 安全行为：
 
-- 只删除带 `ssh_bridge_manager.exe` / `ssh_bridge_manager` / `VERSION.txt` 标记的目录。
-- 先停该目录下进程，再删程序；Windows 删指向该目录的 Startup VBS 和 HKCU Run 同路径项；Linux 清 system/user unit 与 XDG autostart。
-- 默认 `config_preserved=true`；`--purge-config` 只删 `ssh_bridge_config.json`、`.tmp`、`*.bak-install-*`，不删 `hosts.json`、`work/`、`logs/`。
+- Windows/便携 zip 只删除带 `ssh_bridge_manager.exe` / `ssh_bridge_manager` / `VERSION.txt` 标记的目录；Linux deb/rpm 交给系统包管理器删除。
+- 先停该目录下进程，再删程序；Windows 删指向该目录的 Startup VBS、HKCU Run 同路径项和桌面快捷方式；Linux 包先停/禁用 systemd 服务，再删包。
+- 默认 `config_preserved=true`；`--purge-config` 只删 `ssh_bridge_config.json`、`.tmp`、`*.bak-install-*`，不删 `hosts.json`、`work/`、`logs/`；Linux 包配置在 `/etc/ssh-bridge`，`--purge-config` 才清。
 - 删除失败如实报 `errors`，不要谎称卸载完成。
 
 ## 4. 查板子 / 通道 / 单板手册
@@ -252,7 +270,7 @@ python "<skill>\scripts\fetch_board_help.py" --board ok3568 --out ".\ok3568-控�
 | `/share` | share 文件浏览/上传 |
 | `/help` `/docs` | 使用说明/接口说明 |
 
-Windows 桌面端 `ssh_bridge_desktop.exe`：通道/文件/网络三页，控制中心 8 页，分屏终端、托盘、主题、发送文件（xmodem/ymodem/kermit/srec/zmodem/raw）。远端主机列表在 `%USERPROFILE%\.ssh-bridge\hosts.json`。
+Windows 桌面端 `ssh_bridge_desktop.exe`：通道/文件/网络三页，控制中心 8 页，分屏终端、托盘、主题、发送文件（xmodem/ymodem/kermit/srec/zmodem/raw）。安装器会创建桌面快捷方式 `EADK SSH Bridge.lnk`，双击启动的是 `ssh_bridge_desktop.exe`；远端主机列表在 `%USERPROFILE%\.ssh-bridge\hosts.json`。
 
 ## 6. 通道控制（HTTP）
 
@@ -356,7 +374,10 @@ python eadk_board.py -B http://<host>:18081 -b ok3568 put ./rootfs.ext4 ok3568/r
 | 命令没输出 | `command` 是异步，用 `/log`；可能停在 `login:`/U-Boot |
 | TFTP 超时 | `bind_ip`/`serverip` 不同网段、防火墙、板 IP |
 | ZMODEM 失败 | 板端未 `rz -y`；Windows 缺 `lrzsz/msys-2.0.dll` |
-| Linux 启动报 GLIBC/共享库 | 装 `libssh-4 libcjson1`，或改用 `.deb/.rpm`/源码构建 |
+| Linux 启动报 GLIBC/共享库 | 包也要求 GLIBC≥2.34；Ubuntu 21.04 用旧包/源码构建，不要硬装 |
+| deb/rpm 安装失败 | 看 `apt/dnf` 的依赖错误；包安装需要 root 和 systemd |
+| 服务 active 但主页打不开 | 看配置 `/etc/ssh-bridge/ssh_bridge_config.json` 的 `http_port`、端口占用、日志 |
+| Windows 桌面快捷方式未创建 | 确认 `ssh_bridge_desktop.exe` 存在；默认在 `%USERPROFILE%\Desktop`，测试不要加 `--no-shortcut` |
 | Program Files 安装失败 | 管理员 PowerShell，或接受 LocalAppData 回退 |
 | 升级卡住 | 看 `/system/update/status` 的 `phase/message`；查服务/日志 |
 
