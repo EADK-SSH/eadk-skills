@@ -6,7 +6,7 @@ EADK 的 Agent Skills 集合，支持通过 `npx skills add` 一键安装。仓�
 
 | Skill | 说明 |
 |-------|------|
-| [ssh-bridge-install-use](skills/ssh-bridge-install-use/) | 安装、启用、升级、卸载 EADK SSH Bridge；支持 Windows / Linux，验证健康接口和主页，并返回网页地址与使用说明 |
+| [ssh-bridge-install-use](skills/ssh-bridge-install-use/) | 安装、启用、升级、卸载 EADK SSH Bridge；列出本机/远端板子和 SSH 通道，抓取单板控制方法，并返回网页地址与使用说明 |
 
 ## 安装
 
@@ -49,7 +49,9 @@ eadk-skills/
         ├── references/
         │   └── design-paths.md
         └── scripts/
-            └── install_ssh_bridge.py
+            ├── install_ssh_bridge.py
+            ├── list_bridges.py
+            └── fetch_board_help.py
 ```
 
 新增 Skill 时，在 `skills/<skill-name>/SKILL.md` 下创建入口；`SKILL.md` 的 `name` 必须与目录名一致。脚本、参考文档分别放在同级的 `scripts/`、`references/` 下。
@@ -62,6 +64,7 @@ eadk-skills/
 - Linux 默认安装到 `/opt/ssh-bridge`，配置放到 `$HOME/.ssh-bridge`。
 - Windows 写当前用户登录自启；Linux 写 systemd 或 XDG autostart。
 - 安装后检查 `/health` 和主页，返回可访问地址。
+- 列出本机或远端主机的板子/SSH 通道，并可抓取 `ok3568` 等单板的控制方法。
 - 卸载时停服务、清理自启项和程序目录；默认保留用户配置，支持 `--purge-config`。
 
 ## 安全约定

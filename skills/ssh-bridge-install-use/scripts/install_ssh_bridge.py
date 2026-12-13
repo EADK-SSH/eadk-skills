@@ -622,6 +622,15 @@ def install(args) -> dict:
         install_dir.mkdir(parents=True, exist_ok=True)
         stopped = stop_processes_under(install_dir)
         copy_package(pkg, install_dir)
+        if system == "linux":
+            # zipfile.extractall does not restore Unix executable bits; without
+            # this the manager/tunnel are 0644 and Popen fails with EACCES.
+            for candidate in install_dir.rglob("*"):
+                if candidate.is_file() and (
+                    candidate.name in ("ssh_bridge_manager", "eadk-tunnel")
+                    or candidate.suffix == ".sh"
+                ):
+                    candidate.chmod(candidate.stat().st_mode | 0o111)
         manager = install_dir / ("ssh_bridge_manager.exe" if system == "windows" else "ssh_bridge_manager")
         if not manager.exists():
             raise RuntimeError(f"manager missing after install: {manager}")

@@ -1,6 +1,6 @@
 ---
 name: ssh-bridge-install-use
-description: 安装、启用、升级、卸载并交付 EADK SSH Bridge（ssh-bridge）最新 Release。用户要求在当前 Windows/Linux 机器上安装或部署 ssh-bridge、下载最新 release、放到系统安装目录、配置到用户 .ssh-bridge、开机启用、验证主页并返回访问地址/使用说明，或要求卸载 ssh-bridge 时使用。也用于升级/重装并跑安装后冒烟。
+description: 安装、启用、升级、卸载并交付 EADK SSH Bridge（ssh-bridge）最新 Release，也能列出本机/远端主机的板子和 SSH 通道、抓取单板控制方法。用户要求在当前 Windows/Linux 机器上安装或部署 ssh-bridge、下载最新 release、放到系统安装目录、配置到用户 .ssh-bridge、开机启用、验证主页并返回访问地址/使用说明，或要求卸载 ssh-bridge、查询板子/通道、获取某块板子控制方法时使用。也用于升级/重装并跑安装后冒烟。
 ---
 
 # EADK SSH Bridge 安装、启用与卸载
@@ -88,6 +88,29 @@ python "<skill>\scripts\install_ssh_bridge.py" --uninstall `
 
 卸载后回复用户时，按“已停止的进程 → 已删除的程序目录 → 已清理的自启项 → 配置是否保留 → 残留错误”说明；没有错误再报“卸载完成”。
 
+## 查板子 / 通道 / 单板控制方法
+
+安装或连接成功后，优先用 API 查询，不要猜通道名：
+
+```powershell
+# 本机：列出串口板子和 SSH 通道
+python "<skill>\scripts\list_bridges.py"
+
+# 远端：通过 SSH 在其本机 localhost 查询（需要已配置免密 SSH）
+python "<skill>\scripts\list_bridges.py" --ssh yanggan@10.168.21.168
+
+# 也可以直接访问远端 HTTP
+python "<skill>\scripts\list_bridges.py" --base-url http://10.168.21.168:18081
+
+# 取某块板子的控制方法，保存为 Markdown
+python "<skill>\scripts\fetch_board_help.py" --board ok3568 --out ".\ok3568-控制方法.md"
+```
+
+- `list_bridges.py` 合并 `/status` 和 `/boards`，同时显示已启用但未运行的通道；输出可直接给用户看，`--json` 便于程序处理。
+- `fetch_board_help.py` 读取 `/agent-help/<board>`；旧版本没有该接口时会返回 404，此时先用 `/help` 或升级到最新 Release。
+- 远端查询优先用 `--ssh`：不要求远端 HTTP 端口对公网开放，只要 SSH 可达；`--base-url` 适合局域网直连。
+- 没有对应板子时如实说“未发现”，不要用别的通道名代替，也不要猜 `power_on`/`reboot` 等按钮 id。
+
 ## 安装器做的事
 
 - 下载并校验 release zip（manifest version == zip `VERSION.txt`）。
@@ -131,6 +154,7 @@ python "<skill>\scripts\install_ssh_bridge.py" --uninstall `
 - Windows `Program Files` 拒绝访问：必须提权，或接受 `%LOCALAPPDATA%\Programs\ssh-bridge` 回退；不要假装已装到 Program Files。
 - GitHub 直连慢/被重置：安装器会自动尝试 `https://gh-proxy.com/` 镜像；也可用 `--zip` 指向已下载的官方包。
 - 端口被旧实例占用：先查 `/health`；若是同产品旧实例，先停再装，不要盲目换端口。
+- Linux 最新 zip 里的二进制要求 `GLIBC_2.34`；Ubuntu 21.04（glibc 2.33）会报 `GLIBC_2.34 not found`，安装器返回 `ok=false` 且 `log_tail` 有该错误。此时改用发行版 `.deb`/`.rpm`，或在目标系统上从源码构建；不要谎称升级成功。
 - 主页 200 但 `homepage_ok=false`：通常是拿到错误页面/空页，读 `log_tail`。
 
 ## 参考
