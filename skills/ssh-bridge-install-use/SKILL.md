@@ -155,6 +155,7 @@ python "<skill>\scripts\fetch_board_help.py" --board ok3568 --out ".\ok3568-控�
 - GitHub 直连慢/被重置：安装器会自动尝试 `https://gh-proxy.com/` 镜像；也可用 `--zip` 指向已下载的官方包。
 - 端口被旧实例占用：先查 `/health`；若是同产品旧实例，先停再装，不要盲目换端口。
 - Linux 最新 zip 里的二进制要求 `GLIBC_2.34`；Ubuntu 21.04（glibc 2.33）会报 `GLIBC_2.34 not found`，安装器返回 `ok=false` 且 `log_tail` 有该错误。此时改用发行版 `.deb`/`.rpm`，或在目标系统上从源码构建；不要谎称升级成功。
+- Linux 运行库：zip 不自带 `libssh.so.4` / `libcjson.so.1`；最小化 Ubuntu 先 `sudo apt-get install -y libssh-4 libcjson1`，否则会报 `error while loading shared libraries`。
 - 主页 200 但 `homepage_ok=false`：通常是拿到错误页面/空页，读 `log_tail`。
 
 ## 参考
