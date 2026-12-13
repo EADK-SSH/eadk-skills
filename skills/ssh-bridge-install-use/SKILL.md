@@ -33,6 +33,12 @@ curl -s http://127.0.0.1:18081/health
 
 ## 1. 安装与启用
 
+安装器会自动识别 Windows/Linux 与 CPU 架构；需要先确认时：
+
+```powershell
+python -c "import platform; print(platform.system(), platform.machine())"
+```
+
 ### 1.1 固定路径
 
 | 系统 | 程序目录 | 配置目录 |
@@ -109,6 +115,35 @@ python3 "<skill>/scripts/install_ssh_bridge.py" --json
   ```
 - 老系统优先用 release 的 `.deb`/`.rpm`，或在目标系统源码构建；不要用 zip 硬覆盖系统包。
 - 测试/临时实例用 `--no-enable` + 非 18081 端口 + 临时配置，避免动生产。
+
+### 1.5 安装完成后的回复格式（简介必须在前）
+
+不要先甩链接。按下面顺序回复，内容取自安装 JSON 与实际探测：
+
+```markdown
+**EADK SSH Bridge 简介**
+它把本机串口和远端 SSH 通道统一到同一个网页终端/HTTP API，并提供一个共享入站 SSH 口；
+适合开发板串口调试、远程 SSH 会话、TFTP/NFS 传文件和多通道分屏查看。
+
+**已安装**
+- 版本：<version>
+- 程序目录：<install_dir>（如发生回退，明确写 fallback_reason）
+- 配置：<config_path>
+- 开机启用：<enable_kind 或 否>
+- 主页自检：通过 / 不通过
+
+**打开网页**
+<url>
+（局域网：<lan_url>，如果有）
+
+**怎么用**
+1. 打开网页，在“通道”里新增串口或 SSH Link。
+2. 进入终端即可收发；入站 SSH 用 `ssh -p <inbound_port> <通道名>@<host>`。
+3. 文件传输用 TFTP/Share 页；完整接口见网页 `/docs`，板卡 CLI 见 `/share/tools/eadk_board.md`。
+4. 配置和日志在 `<config_path>` 所在目录；升级用网页“配置 → 软件升级”，或本 Skill 第 2 节。
+```
+
+如果 `homepage_ok=false`，明确说“主页自检未通过”并给出 `log_tail` 的关键行，不能把失败包装成成功。
 
 ## 2. 升级
 
