@@ -20,14 +20,15 @@ import zipfile
 from pathlib import Path
 
 DEFAULT_MANIFEST = "https://raw.githubusercontent.com/EADK-SSH/ssh-bridge-releases/{branch}/UPDATE.json"
-DEFAULT_MIRROR = "https://gh-proxy.com"
 PRODUCT_DIR = "ssh-bridge"
 VERSION_FILE = "VERSION.txt"
 CONFIG_NAME = "ssh_bridge_config.json"
 
 
 def mirror_url(url: str) -> str:
-    return os.environ.get("EADK_SSH_BRIDGE_MIRROR", DEFAULT_MIRROR).rstrip("/") + "/" + url
+    """Optional, explicitly configured mirror; never use an implicit third-party proxy."""
+    mirror = os.environ.get("EADK_SSH_BRIDGE_MIRROR", "").strip()
+    return mirror.rstrip("/") + "/" + url if mirror else ""
 
 
 def emit(obj, as_json):
@@ -99,7 +100,9 @@ def download(url: str, dest: Path, timeout: int = 900) -> None:
     curl = shutil.which("curl")
     urls = [url]
     if url.startswith("https://github.com/") or url.startswith("https://raw.githubusercontent.com/"):
-        urls.append(mirror_url(url))
+        mirror = mirror_url(url)
+        if mirror:
+            urls.append(mirror)
     last = None
     for idx, u in enumerate(urls):
         if idx:
@@ -142,7 +145,9 @@ def fetch_text(url: str, timeout: int = 30) -> str:
     curl = shutil.which("curl")
     urls = [url]
     if url.startswith("https://github.com/") or url.startswith("https://raw.githubusercontent.com/"):
-        urls.append(mirror_url(url))
+        mirror = mirror_url(url)
+        if mirror:
+            urls.append(mirror)
     last = None
     for u in urls:
         if curl:

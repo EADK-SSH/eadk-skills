@@ -93,7 +93,7 @@ python3 "<skill>/scripts/install_ssh_bridge.py" --json
 - `https://raw.githubusercontent.com/EADK-SSH/ssh-bridge-releases/{branch}/UPDATE.json`
 - Windows x86_64：`windows_x86_64`
 - Linux x86_64：`linux_x86_64`；aarch64：`linux_aarch64`
-- 直连超时会自动尝试 `https://gh-proxy.com/` 镜像。
+- 默认只走官方 GitHub 直连；受限网络可显式设置 `EADK_SSH_BRIDGE_MIRROR` 指向自建/可信镜像，不做隐式第三方代理。
 
 ### 1.4 Linux 兼容性（重要）
 
