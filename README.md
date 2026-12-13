@@ -1,6 +1,6 @@
 # EADK Skills
 
-EADK 的 Agent Skills 集合，支持通过 `npx skills add` 一键安装。仓库采用多 Skill 目录：每个 Skill 一个独立文件夹，可以单独安装，也可以用 `--all` 安装全部。
+EADK 的 Agent Skills 集合，支持通过 `npx skills add` 一键安装，也提供不依赖 Node.js/npx 的 Python 安装器。仓库采用多 Skill 目录：每个 Skill 一个独立文件夹，可以单独安装，也可以用 `--all` 安装全部。
 
 ## Skills
 
@@ -8,7 +8,46 @@ EADK 的 Agent Skills 集合，支持通过 `npx skills add` 一键安装。仓�
 |-------|------|
 | [ssh-bridge-install-use](skills/ssh-bridge-install-use/) | EADK SSH Bridge 完整使用：安装、启用、升级、卸载；网页/HTTP/CLI 控板、串口/SSH Link、日志、锁、按钮/继电器、TFTP/NFS/Share、TCP 转发、入站 SSH、自升级与排障 |
 
-## 安装
+## 安装（不依赖 npx）
+
+仓库根目录的 `install_skill.py` 是 stdlib-only 安装器，不需要 Node.js、npm 或 npx；只需要 Python 3.8+。
+
+Linux / macOS 下载并安装：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/EADK-SSH/eadk-skills/main/install_skill.py -o /tmp/install_skill.py
+python3 /tmp/install_skill.py --skill ssh-bridge-install-use
+```
+
+Windows PowerShell：
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/EADK-SSH/eadk-skills/main/install_skill.py -OutFile "$env:TEMP\install_skill.py"
+python "$env:TEMP\install_skill.py" --skill ssh-bridge-install-use
+```
+
+已经从 Git 仓库取得源码时，直接运行本地文件，不需要联网下载 Skill：
+
+```bash
+git clone https://github.com/EADK-SSH/eadk-skills.git
+python eadk-skills/install_skill.py --skill ssh-bridge-install-use
+```
+
+默认安装到当前用户的 `~/.agents/skills`。如果 Agent 使用自定义目录：
+
+```bash
+python install_skill.py --skill ssh-bridge-install-use --dest "/path/to/agent/skills"
+python install_skill.py --all
+python install_skill.py --list
+```
+
+网络受限时可显式指定镜像前缀：
+
+```bash
+EADK_SKILLS_MIRROR="https://gh-proxy.com" python3 install_skill.py --skill ssh-bridge-install-use
+```
+
+## 安装（有 npx 时）
 
 先列出仓库里可用的 Skill：
 
@@ -43,6 +82,7 @@ eadk-skills/
 ├── README.md
 ├── LICENSE
 ├── .gitignore
+├── install_skill.py
 └── skills/
     └── ssh-bridge-install-use/
         ├── SKILL.md
