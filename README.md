@@ -6,7 +6,7 @@ EADK 的 Agent Skills 集合，支持通过 `npx skills add` 一键安装。仓�
 
 | Skill | 说明 |
 |-------|------|
-| [ssh-bridge-install-use](skills/ssh-bridge-install-use/) | 安装、启用、升级、卸载 EADK SSH Bridge；列出本机/远端板子和 SSH 通道，抓取单板控制方法，并返回网页地址与使用说明 |
+| [ssh-bridge-install-use](skills/ssh-bridge-install-use/) | EADK SSH Bridge 完整使用：安装、启用、升级、卸载；网页/HTTP/CLI 控板、串口/SSH Link、日志、锁、按钮/继电器、TFTP/NFS/Share、TCP 转发、入站 SSH、自升级与排障 |
 
 ## 安装
 
@@ -47,7 +47,9 @@ eadk-skills/
     └── ssh-bridge-install-use/
         ├── SKILL.md
         ├── references/
-        │   └── design-paths.md
+        │   ├── design-paths.md
+        │   ├── usage.md
+        │   └── api.md
         └── scripts/
             ├── install_ssh_bridge.py
             ├── list_bridges.py
@@ -64,8 +66,10 @@ eadk-skills/
 - Linux 默认安装到 `/opt/ssh-bridge`，配置放到 `$HOME/.ssh-bridge`。
 - Windows 写当前用户登录自启；Linux 写 systemd 或 XDG autostart。
 - 安装后检查 `/health` 和主页，返回可访问地址。
-- 列出本机或远端主机的板子/SSH 通道，并可抓取 `ok3568` 等单板的控制方法。
-- 卸载时停服务、清理自启项和程序目录；默认保留用户配置，支持 `--purge-config`。
+- 列出本机或远端主机的板子/SSH 通道，并可抓取单板控制方法。
+- 覆盖网页 Dashboard、HTTP API、板卡 CLI、日志、Agent 锁、按钮/继电器、TFTP/NFS/Share、TCP 转发、共享入站 SSH。
+- 升级支持产品自升级、Release 重装/回滚；卸载默认保留用户配置，支持 `--purge-config`。
+- 附带 Linux glibc/运行库兼容性、Windows 提权、端口冲突、ZMODEM 等排障说明。
 
 ## 安全约定
 

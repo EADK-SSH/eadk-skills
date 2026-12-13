@@ -1,74 +1,163 @@
 ---
 name: ssh-bridge-install-use
-description: 安装、启用、升级、卸载并交付 EADK SSH Bridge（ssh-bridge）最新 Release，也能列出本机/远端主机的板子和 SSH 通道、抓取单板控制方法。用户要求在当前 Windows/Linux 机器上安装或部署 ssh-bridge、下载最新 release、放到系统安装目录、配置到用户 .ssh-bridge、开机启用、验证主页并返回访问地址/使用说明，或要求卸载 ssh-bridge、查询板子/通道、获取某块板子控制方法时使用。也用于升级/重装并跑安装后冒烟。
+description: 完整使用 EADK SSH Bridge（ssh-bridge）：安装、启用、升级、卸载；Windows/Linux 部署；网页 Dashboard、HTTP API、板卡 CLI、串口/SSH Link、日志、Agent 锁、按钮/继电器、TFTP/NFS/Share、TCP 转发、共享入站 SSH、自升级与排障。用户要求安装/重装/升级/卸载 ssh-bridge，查看主页/使用说明，列本机或远端板子与通道，获取某块板子控制方法，或按其网页/API 实际操作通道时使用。
 ---
 
-# EADK SSH Bridge 安装、启用与卸载
+# EADK SSH Bridge 完整使用
 
-把最新 Release 安装到当前机器，启用为登录自启，验证 `/health` 和主页，然后把“简介 → 网页地址 → 怎么用”返回给用户。
+这个 Skill 不是只做安装：它覆盖 **安装 → 启用 → 日常使用 → 升级 → 卸载 → 排障**。  
+先判断用户要“部署”还是“操作已有实例”；已有实例优先查 `/health`，不要重复安装。
 
-## 固定事实（已在设计文档确认）
-
-- 配置文件目录是 `%USERPROFILE%\.ssh-bridge`（Windows）或 `$HOME/.ssh-bridge`（Linux），不是安装目录。
-- Windows 默认安装目录：`C:\Program Files\ssh-bridge`（需要管理员权限）；没有提权时脚本回退到 `%LOCALAPPDATA%\Programs\ssh-bridge`。
-- Linux 默认安装目录：`/opt/ssh-bridge`（需要 root）；否则 `~/.local/opt/ssh-bridge`。
-- 配置文件：`<config-dir>\ssh_bridge_config.json`；设计文档允许的查找顺序也包含 exe 同目录/当前目录，但安装时统一放用户目录。
-- 包内 `work/` 是测试残留，不要复制；只在 `work_dir`/`log_dir` 为空时补到配置目录，避免 Program Files 只读。
-- 最新版查询：
-  - `https://raw.githubusercontent.com/EADK-SSH/ssh-bridge-releases/{platform}_{arch}/UPDATE.json`
-  - Windows x86_64 当前 branch：`windows_x86_64`
-  - Linux x86_64：`linux_x86_64`；aarch64：`linux_aarch64`
-
-## 执行流程
-
-1. 读取 `scripts/install_ssh_bridge.py` 的参数（不需要全文背下来）。
-2. 先检测系统与架构：
+## 0. 先判断当前机器
 
 ```powershell
-python -c "import platform; print(platform.system(), platform.machine())"
+# Windows
+Invoke-RestMethod http://127.0.0.1:18081/health
+
+# Linux / macOS / Git Bash
+curl -s http://127.0.0.1:18081/health
 ```
 
-3. 运行安装器。普通权限先跑一次，脚本会自动选择可写目录并输出 JSON：
+- `ok=true` 且 `tool=ssh-bridge`：已运行，进入第 4 节或第 6 节。
+- 连不上：按第 1 节安装/启动。
+- `expired=true`：构建过期，写 API 可能被关闭；按第 2 节升级。
+
+默认端口：
+
+| 用途 | 默认 |
+|---|---|
+| Web / HTTP API | `18081` |
+| 共享入站 SSH | `2222` |
+| 内置 TFTP | `6969/udp` |
+| Windows 桌面 AI UI 桥 | `18086` |
+
+## 1. 安装与启用
+
+### 1.1 固定路径
+
+| 系统 | 程序目录 | 配置目录 |
+|---|---|---|
+| Windows | `C:\Program Files\ssh-bridge`（无提权回退 `%LOCALAPPDATA%\Programs\ssh-bridge`） | `%USERPROFILE%\.ssh-bridge` |
+| Linux | `/opt/ssh-bridge`（无 root 回退 `~/.local/opt/ssh-bridge`） | `$HOME/.ssh-bridge` |
+
+配置文件固定为 `<配置目录>/ssh_bridge_config.json`。`work_dir`、`log_dir` 必须在可写目录；不要写进 `Program Files`。
+
+### 1.2 一条命令安装（自动选最新 Release）
 
 ```powershell
-python "<skill>/scripts/install_ssh_bridge.py" --json
-```
+# Windows，普通权限；脚本会自动选择可写目录
+python "<skill>\scripts\install_ssh_bridge.py" --json
 
-Linux root/系统安装：
+# Windows，严格装到 Program Files（先在管理员 PowerShell 中运行）
+python "<skill>\scripts\install_ssh_bridge.py" `
+  --install-dir "C:\Program Files\ssh-bridge" `
+  --config-dir "$env:USERPROFILE\.ssh-bridge" --json
+```
 
 ```bash
+# Linux root / systemd 系统级
 sudo python3 "<skill>/scripts/install_ssh_bridge.py" --json
+
+# Linux 普通用户（用户级 systemd 或 XDG 自启）
+python3 "<skill>/scripts/install_ssh_bridge.py" --json
 ```
 
-如果 Windows 要严格装到 `C:\Program Files\ssh-bridge`，先手动以管理员身份打开 PowerShell，再执行（`Start-Process` 的数组参数不会自动给含空格路径加引号，容易拆错参数）：
+安装器会：
+
+- 下载并校验 release zip（manifest 版本 == 包内 `VERSION.txt`）。
+- 复制程序，跳过包内 `work/` 和 `*.log`。
+- 不覆盖已有配置，只补空白的 `http_port`、`work_dir`、`log_dir`、`inbound_ssh.port`，并先备份 `*.bak-install-*`。
+- Windows 写 `%APPDATA%\...\Startup\EADK SSH Bridge.vbs` 当前用户登录自启；Linux 写 systemd（root 为 system，否则 user），不可用时回退 XDG autostart。
+- 启动 manager，验证 `/health` 与 `/`，返回 JSON。
+
+常用参数：
+
+| 参数 | 用途 |
+|---|---|
+| `--install-dir` / `--config-dir` | 指定安装/配置目录；升级时必须与旧实例一致 |
+| `--port` / `--inbound-port` | 新建配置的 HTTP / 共享 SSH 端口；不覆盖已有非空值 |
+| `--zip` | 用已下载的 release zip（离线/回滚/测试） |
+| `--manifest` | 覆盖 `UPDATE.json` URL（镜像/测试） |
+| `--no-start` | 只解包，不启动 |
+| `--no-enable` | 不写自启；测试/临时实例用 |
+| `--json` | 机器可读结果；Agent 必须读 |
+
+结果判断：
+
+- `ok=true` 且 `health_ok=true`、`homepage_ok=true`：安装成功。
+- `fallback_reason` 非空：没有提权，实际装到了用户目录；回复时必须说实际目录。
+- `ok=false`：读 `log_tail`，不要谎称成功。
+
+### 1.3 最新 Release 来源
+
+- `https://raw.githubusercontent.com/EADK-SSH/ssh-bridge-releases/{branch}/UPDATE.json`
+- Windows x86_64：`windows_x86_64`
+- Linux x86_64：`linux_x86_64`；aarch64：`linux_aarch64`
+- 直连超时会自动尝试 `https://gh-proxy.com/` 镜像。
+
+### 1.4 Linux 兼容性（重要）
+
+- 最新 zip 的二进制要求 `GLIBC_2.34`；Ubuntu 21.04（glibc 2.33）会报 `GLIBC_2.34 not found`。
+- 还依赖 `libssh.so.4`、`libcjson.so.1`；最小化 Ubuntu 先：
+  ```bash
+  sudo apt-get install -y libssh-4 libcjson1
+  ```
+- 老系统优先用 release 的 `.deb`/`.rpm`，或在目标系统源码构建；不要用 zip 硬覆盖系统包。
+- 测试/临时实例用 `--no-enable` + 非 18081 端口 + 临时配置，避免动生产。
+
+## 2. 升级
+
+### 2.1 产品自升级（推荐）
+
+网页 `/config#update` → “检查并升级”；或：
+
+```bash
+curl -s http://127.0.0.1:18081/system/update/status
+curl -s -X POST -H "Content-Type: application/json" -d '{}' http://127.0.0.1:18081/system/update
+curl -s http://127.0.0.1:18081/system/update/status
+curl -s http://127.0.0.1:18081/health
+```
+
+`phase`：`idle|checking|download|extract|starting_updater|restarting|done|error|latest`。  
+`latest` 表示已是最新，不要硬说升级成功；升级后必须验证版本、主页、通道和一条只读命令。  
+更新器只覆盖程序白名单，**不碰** `config`、`work/`、`logs/`；仍建议先备份配置。
+
+Linux CLI 可用 `ssh_bridge_manager update`；`.deb/.rpm` 也可用 `apt/dnf` 升级，但不要和 zip 覆盖混用。
+
+### 2.2 用本 Skill 重装/升级
+
+同一安装目录、同一配置目录重跑安装器即可下载最新包、停旧进程、覆盖程序、保留配置：
 
 ```powershell
-python "<skill>\scripts\install_ssh_bridge.py" --install-dir "C:\Program Files\ssh-bridge" --config-dir "$env:USERPROFILE\.ssh-bridge" --json
+python "<skill>\scripts\install_ssh_bridge.py" `
+  --install-dir "<原安装目录>" --config-dir "<原配置目录>" --json
 ```
 
-4. 读取 JSON：
-   - `ok=true`：安装、启动、主页校验通过。
-   - `fallback_reason` 非空：说明没有提权，实际装到了用户目录；在最终回复里明确写实际目录。
-   - `health_ok=false` 或 `homepage_ok=false`：读 `log_tail`，不要谎称成功。
-   - `enabled=true`：Windows 已写当前用户 Startup VBS；Linux 已 systemd enable 或 XDG autostart。
-5. 可选：重装/换版本时用 `--zip` 指向已下载包；正常交付用默认证最新 Release。
-6. 用户要求卸载时，直接走下面的卸载流程，不要先下载 Release。
+离线/指定版本用 `--zip`；测试用 `--no-enable`。升级后逐项验证：
 
-## 卸载
+- `/health` 的 `version` 已变；
+- `/` 返回 200；
+- `/status` 通道数与 `running` 正常；
+- `/boards` 名字未丢；
+- 选安全通道执行 `uname -a` 或读日志。
 
-默认只卸载程序、停服务、清理自启项，**保留** `%USERPROFILE%\.ssh-bridge` 下的配置、板卡、通道和日志。不要默认删配置，除非用户明确要求连配置一起清掉。
+### 2.3 回滚
+
+保留上一版 zip 和配置备份；用 `--zip` 指向旧包、同一目录重装。跨大版本配置可能不兼容，先备份 `ssh_bridge_config.json`。不要用旧 zip 覆盖 `.deb/.rpm` 的 `/usr/bin` 安装。
+
+## 3. 卸载
+
+默认只停服务、删程序、清自启，**保留**配置、板卡、通道、日志：
 
 ```powershell
 python "<skill>\scripts\install_ssh_bridge.py" --uninstall --json
 ```
 
-Windows 如果装在 `C:\Program Files\ssh-bridge`，用管理员 PowerShell 执行同一条命令。Linux 用 root 卸载系统级 systemd，普通用户卸载用户级 unit/XDG 自启：
-
 ```bash
 sudo python3 "<skill>/scripts/install_ssh_bridge.py" --uninstall --json
 ```
 
-指定自定义目录或连配置一起清掉：
+指定目录或连配置一起清掉：
 
 ```powershell
 python "<skill>\scripts\install_ssh_bridge.py" --uninstall `
@@ -77,88 +166,174 @@ python "<skill>\scripts\install_ssh_bridge.py" --uninstall `
   --purge-config --json
 ```
 
-卸载器行为：
+安全行为：
 
-- 只删除带 `ssh_bridge_manager.exe` / `ssh_bridge_manager` / `VERSION.txt` 标记的目录，拒绝把任意路径当安装目录删。
-- 先停该安装目录下的 manager/desktop 进程，再删程序目录。
-- Windows 删除指向该目录的 Startup VBS，以及 HKCU Run 中同路径的 `EADK SSH Bridge` 值；不碰其他自启项。
-- Linux `systemctl disable --now ssh-bridge.service`，删除 system/user unit；再清理 XDG autostart。
-- 默认保留配置；`--purge-config` 只删除 `ssh_bridge_config.json`、`.tmp` 和 `*.bak-install-*`，不删 `hosts.json`、`work/`、`logs/` 或整个 `.ssh-bridge` 目录。
-- 返回 JSON 中的 `stopped_pids`、`autostart_removed`、`config_preserved`、`errors` 用于核对结果；删不掉时不要谎称成功。
+- 只删除带 `ssh_bridge_manager.exe` / `ssh_bridge_manager` / `VERSION.txt` 标记的目录。
+- 先停该目录下进程，再删程序；Windows 删指向该目录的 Startup VBS 和 HKCU Run 同路径项；Linux 清 system/user unit 与 XDG autostart。
+- 默认 `config_preserved=true`；`--purge-config` 只删 `ssh_bridge_config.json`、`.tmp`、`*.bak-install-*`，不删 `hosts.json`、`work/`、`logs/`。
+- 删除失败如实报 `errors`，不要谎称卸载完成。
 
-卸载后回复用户时，按“已停止的进程 → 已删除的程序目录 → 已清理的自启项 → 配置是否保留 → 残留错误”说明；没有错误再报“卸载完成”。
+## 4. 查板子 / 通道 / 单板手册
 
-## 查板子 / 通道 / 单板控制方法
-
-安装或连接成功后，优先用 API 查询，不要猜通道名：
+安装或连接后先查运行时，不要猜名字：
 
 ```powershell
-# 本机：列出串口板子和 SSH 通道
+# 本机
 python "<skill>\scripts\list_bridges.py"
 
-# 远端：通过 SSH 在其本机 localhost 查询（需要已配置免密 SSH）
+# 远端（SSH 免密；在远端 localhost 查询）
 python "<skill>\scripts\list_bridges.py" --ssh yanggan@10.168.21.168
 
-# 也可以直接访问远端 HTTP
+# 远端 HTTP 直连
 python "<skill>\scripts\list_bridges.py" --base-url http://10.168.21.168:18081
 
-# 取某块板子的控制方法，保存为 Markdown
+# 取某块板子的控制方法（新版有 /agent-help/<name>）
 python "<skill>\scripts\fetch_board_help.py" --board ok3568 --out ".\ok3568-控制方法.md"
 ```
 
-- `list_bridges.py` 合并 `/status` 和 `/boards`，同时显示已启用但未运行的通道；输出可直接给用户看，`--json` 便于程序处理。
-- `fetch_board_help.py` 读取 `/agent-help/<board>`；旧版本没有该接口时会返回 404，此时先用 `/help` 或升级到最新 Release。
-- 远端查询优先用 `--ssh`：不要求远端 HTTP 端口对公网开放，只要 SSH 可达；`--base-url` 适合局域网直连。
-- 没有对应板子时如实说“未发现”，不要用别的通道名代替，也不要猜 `power_on`/`reboot` 等按钮 id。
+- `list_bridges.py` 合并 `/status` 与 `/boards`，会显示“已启用但未运行”的通道；`--json` 给程序用。
+- 旧版本没有 `/agent-help/<name>` 时返回 404；先用 `/help` 或升级。
+- 没有对应板子时如实说“未发现”，不要拿别的通道代替。
 
-## 安装器做的事
+## 5. 网页和桌面端怎么用
 
-- 下载并校验 release zip（manifest version == zip `VERSION.txt`）。
-- 复制可执行文件/运行库/文档，跳过包内 `work/` 和 `*.log`。
-- 不覆盖已有配置；只补空白的 `default.http_port`、`work_dir`、`log_dir`、`inbound_ssh.port`，并先备份为 `*.bak-install-<时间>`。
-- Windows：启动 `ssh_bridge_manager.exe`（无窗口），写
-  `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\EADK SSH Bridge.vbs`
-  实现当前用户登录自启。
-- Linux：写 systemd unit（root 为 system，否则 user）并 `enable --now`；systemd 不可用时回退 XDG autostart + 后台进程。
-- 验证 `GET /health`（`tool=ssh-bridge`）和 `GET /`（HTTP 200 且是 HTML）。
+网页 `/` 是 Dashboard；完整页面级说明见 `references/usage.md`，速查：
 
-## 返回给用户的格式（简介必须在前）
+| 页面/功能 | 用途 |
+|---|---|
+| `/` | 通道列表、终端、分屏、日志、主题 |
+| `/config` | 原始配置、基础配置、软件升级 |
+| `/tftp` | TFTP 启停、根目录、`bind_ip`、文件 |
+| `/nfs` | NFS 启停、export alias、uid/gid |
+| `/tcp-forward` | 板网 TCP 映射到板侧 sshd |
+| `/tunnel` | 公网 Tunnel（仅人工） |
+| `/board-actions` | 板控按钮（命令/继电器/脚本） |
+| `/relay` | 继电器设备、测试、绑板 |
+| `/share` | share 文件浏览/上传 |
+| `/help` `/docs` | 使用说明/接口说明 |
 
-按以下顺序，不要先甩链接：
+Windows 桌面端 `ssh_bridge_desktop.exe`：通道/文件/网络三页，控制中心 8 页，分屏终端、托盘、主题、发送文件（xmodem/ymodem/kermit/srec/zmodem/raw）。远端主机列表在 `%USERPROFILE%\.ssh-bridge\hosts.json`。
 
-```markdown
-**EADK SSH Bridge 简介**
-它把本机串口和远端 SSH 通道统一到同一个网页终端/HTTP API，并提供一个共享入站 SSH 口；
-适合开发板串口调试、远程 SSH 会话、TFTP/NFS 传文件和多通道分屏查看。
+## 6. 通道控制（HTTP）
 
-**已安装**
-- 版本：<version>
-- 程序目录：<install_dir>
-- 配置：<config_path>
-- 开机启用：<enable_kind 或 否>
-- 主页自检：通过 / 不通过
+```bash
+BASE=http://127.0.0.1:18081
+BOARD=ok3568
 
-**打开网页**
-<url>
-（局域网：<lan_url>，如果有）
-
-**怎么用**
-1. 打开网页，在“通道”里新增串口或 SSH Link。
-2. 进入终端即可收发；入站 SSH 用 `ssh -p <inbound_port> <通道名>@<host>`。
-3. 文件传输用 TFTP/Share 页；详细 API 见网页 `/docs`。
-4. 配置和日志在 `<config_path>` 所在目录，升级用网页“配置 → 软件升级”。
+curl -s "$BASE/status?view=agent"
+curl -s "$BASE/boards"
+curl -s "$BASE/api/help"
+curl -s "$BASE/agent-help/$BOARD"
 ```
 
-## 常见失败
+写通道：
 
-- Windows `Program Files` 拒绝访问：必须提权，或接受 `%LOCALAPPDATA%\Programs\ssh-bridge` 回退；不要假装已装到 Program Files。
-- GitHub 直连慢/被重置：安装器会自动尝试 `https://gh-proxy.com/` 镜像；也可用 `--zip` 指向已下载的官方包。
-- 端口被旧实例占用：先查 `/health`；若是同产品旧实例，先停再装，不要盲目换端口。
-- Linux 最新 zip 里的二进制要求 `GLIBC_2.34`；Ubuntu 21.04（glibc 2.33）会报 `GLIBC_2.34 not found`，安装器返回 `ok=false` 且 `log_tail` 有该错误。此时改用发行版 `.deb`/`.rpm`，或在目标系统上从源码构建；不要谎称升级成功。
-- Linux 运行库：zip 不自带 `libssh.so.4` / `libcjson.so.1`；最小化 Ubuntu 先 `sudo apt-get install -y libssh-4 libcjson1`，否则会报 `error while loading shared libraries`。
-- 主页 200 但 `homepage_ok=false`：通常是拿到错误页面/空页，读 `log_tail`。
+```bash
+# 异步：立即返回，输出用 /log
+curl -s -X POST -H "Content-Type: application/json" \
+  -d '{"board":"ok3568","command":"uname -a"}' $BASE/command
 
-## 参考
+# 阻塞：短命令首选
+curl -s -X POST -H "Content-Type: application/json" \
+  -d '{"board":"ok3568","command":"uname -a","timeout":3}' $BASE/command_block
 
-- `references/design-paths.md`：设计文档中的配置查找、安装形态、升级白名单。
-- `scripts/install_ssh_bridge.py`：唯一安装入口；不要手写一套 Shell 复制逻辑绕过它。
+# 已在 Linux shell：等结束标记
+curl -s -X POST -H "Content-Type: application/json" \
+  -d '{"board":"ok3568","command":"uname -a","timeout":10}' $BASE/agent/exec
+
+# 原始字节 / 按键 / 终端尺寸
+curl -s -X POST -H "Content-Type: application/json" \
+  -d '{"board":"ok3568","data":"hello\n"}' $BASE/write
+curl -s -X POST -H "Content-Type: application/json" \
+  -d '{"board":"ok3568","char":"<ctrl+c>","duration":2,"interval":0.1}' $BASE/send_keys
+curl -s -X POST -H "Content-Type: application/json" \
+  -d '{"board":"ok3568","cols":120,"rows":40}' $BASE/resize
+```
+
+日志与清空：
+
+```bash
+curl -s "$BASE/log?board=ok3568&lines=200"
+curl -s -X POST -H "Content-Type: application/json" -d '{"board":"ok3568"}' $BASE/log/clear
+curl -s -OJ "$BASE/log/download?board=ok3568"
+```
+
+SSH Link 用 `link=`，不是 `board=`；串口用 `board=`。长任务先锁：
+
+```bash
+SID=$(uuidgen)
+curl -s -X POST -H "Content-Type: application/json" -H "X-Agent-Session: $SID" \
+  -d "{\"board\":\"ok3568\",\"session_id\":\"$SID\",\"ttl_ms\":3600000}" $BASE/lock
+# 写请求带同一 X-Agent-Session；结束：
+curl -s -X POST -H "Content-Type: application/json" -H "X-Agent-Session: $SID" \
+  -d "{\"board\":\"ok3568\",\"session_id\":\"$SID\"}" $BASE/unlock
+```
+
+按钮/继电器：
+
+```bash
+curl -s "$BASE/actions?board=ok3568"
+curl -s -X POST -H "Content-Type: application/json" \
+  -d '{"board":"ok3568","id":"<只使用 /actions 返回的 id>"}' $BASE/action
+```
+
+## 7. 板卡 CLI
+
+产品自带 `eadk_board.py`（Python3 标准库，Win/Linux 同一脚本）：
+
+```bash
+curl.exe -sS -OJ "http://<host>:18081/share/tools/eadk_board.py"
+curl.exe -sS -OJ "http://<host>:18081/share/tools/eadk_board.md"
+
+python eadk_board.py discover
+python eadk_board.py -B http://<host>:18081 scan
+python eadk_board.py -B http://<host>:18081 -b ok3568 ensure
+python eadk_board.py -B http://<host>:18081 -b ok3568 agent_exec 'uname -a'
+python eadk_board.py -B http://<host>:18081 -b ok3568 put ./rootfs.ext4 ok3568/rootfs.ext4
+```
+
+`command` 异步、`command_block` 短阻塞、`agent_exec` 需已在 shell；`bootlog` 清日志→重启→等特征；`put` 分片+MD5+重传。完整子命令见产品 `/share/tools/eadk_board.md`。
+
+## 8. 文件传输与远程访问
+
+- **Share/HTTP**：网页 `/share` 上传，板端 `wget http://<host>:18081/share/<路径>`。
+- **TFTP**：`/tftp/status` 的 `bind_ip` 就是板侧 `serverip`；板 IP 要同网段；大文件优先 NFS/HTTP。
+- **NFS**：`/nfs/config` 启用，按 `/nfs/status` 的 mount hint 挂载。
+- **send_file**：`/send_file` 支持 xmodem/ymodem/kermit/srec/zmodem/raw；ZMODEM 需板端 `rz -y`。
+- **共享入站 SSH**：`ssh -p 2222 <通道名>@<host>`；用户名=通道名，密码取通道 `password` 或 `default.password`，空=免密。
+- **板侧 sshd**：用 `/tcp_forward` 把本机 `port_base+末字节` 映射到板 `22`；不要和共享入站口混。
+- **Tunnel**：网页 `/tunnel` 手工启停；公网 HTTP 18xxx、SSH 28xxx；Agent 不主动启停。
+
+## 9. 常见失败
+
+| 现象 | 处理 |
+|---|---|
+| `/health` 连不上 | 服务未启动、端口不对、防火墙、配置路径不对 |
+| `/health` `expired=true` | 构建过期；升级 |
+| 404 通道不存在 | 核对名字与 `board=`/`link=`；先 `/boards` |
+| 423 | 通道被锁；`/status` 看 `agent_lock`，同 session `/unlock` |
+| 串口打不开 | 设备名/波特率/COM 占用；Linux `dialout` 权限 |
+| 命令没输出 | `command` 是异步，用 `/log`；可能停在 `login:`/U-Boot |
+| TFTP 超时 | `bind_ip`/`serverip` 不同网段、防火墙、板 IP |
+| ZMODEM 失败 | 板端未 `rz -y`；Windows 缺 `lrzsz/msys-2.0.dll` |
+| Linux 启动报 GLIBC/共享库 | 装 `libssh-4 libcjson1`，或改用 `.deb/.rpm`/源码构建 |
+| Program Files 安装失败 | 管理员 PowerShell，或接受 LocalAppData 回退 |
+| 升级卡住 | 看 `/system/update/status` 的 `phase/message`；查服务/日志 |
+
+## 10. 详细参考
+
+- `references/usage.md`：网页/桌面端逐页说明、通道控制、CLI、文件传输、远程访问、排障。
+- `references/api.md`：HTTP/WebSocket 接口分组速查与示例。
+- `references/design-paths.md`：配置查找顺序、安装路径、升级白名单的设计依据。
+- `scripts/install_ssh_bridge.py`：安装/升级/卸载入口。
+- `scripts/list_bridges.py`：列本机/远端板子与 SSH 通道。
+- `scripts/fetch_board_help.py`：抓取单板控制方法。
+
+## 11. 安全边界
+
+- 不猜按钮 id；先 `/actions` 或单板 `/agent-help/<name>`。
+- 不在未确认时执行 `power_off`、`reboot`、`upgrade`、`enter_uboot`、删除文件、改端口。
+- 改配置前备份；改后先 `/reload`，失败再重启。
+- 不把密码、Token、私钥写进回复或仓库。
+- 长任务先 `/lock`，结束 `/unlock`；不要抢别人的通道。
+- 远端生产实例与测试实例分开：测试用临时目录、临时配置、非 18081 端口。
