@@ -3,12 +3,15 @@
 
 With --board, the board name is checked against /boards first. If the name
 matches one board/link exactly (or only one partial match exists), its help is
-fetched from /agent-help/<name>. Without --board, the inventory is printed.
+saved to <board>-控制方法.md in the current directory by default. Without
+--board, the inventory is printed.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
+from pathlib import Path
 import shlex
 import subprocess
 import sys
@@ -85,6 +88,11 @@ def resolve_board(name: str, entries):
     return None, [item[0] for item in partial]
 
 
+def default_output(board: str) -> Path:
+    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", board).strip(" .") or "board"
+    return Path.cwd() / f"{safe}-控制方法.md"
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="List ssh-bridge boards/links and fetch one board's control help"
@@ -96,7 +104,10 @@ def main(argv=None) -> int:
     parser.add_argument("--ssh-port", type=int, default=22)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--timeout", type=int, default=10)
-    parser.add_argument("--out", help="write UTF-8 Markdown to this path; default stdout")
+    parser.add_argument(
+        "--out",
+        help="output path; default: <board>-控制方法.md in current directory; use '-' for stdout",
+    )
     args = parser.parse_args(argv)
     if not args.base_url and not args.ssh:
         args.base_url = f"http://127.0.0.1:{args.port}"
@@ -144,10 +155,20 @@ def main(argv=None) -> int:
     except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
         print(f"failed: {exc}", file=sys.stderr)
         return 1
-    if args.out:
-        with open(args.out, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        print(f"saved: {args.out} ({len(text.encode('utf-8'))} bytes)")
+    if args.out == "-":
+        out_path = None
+    elif args.out:
+        out_path = Path(args.out)
+    else:
+        out_path = default_output(board)
+    if out_path:
+        try:
+            with out_path.open("w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        except OSError as exc:
+            print(f"failed to save {out_path}: {exc}", file=sys.stderr)
+            return 1
+        print(f"saved: {out_path} ({len(text.encode('utf-8'))} bytes)")
     else:
         sys.stdout.write(text)
     return 0
