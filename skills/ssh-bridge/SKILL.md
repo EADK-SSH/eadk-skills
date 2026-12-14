@@ -1,5 +1,5 @@
 ---
-name: ssh-bridge-install-use
+name: ssh-bridge
 description: 完整使用 EADK SSH Bridge（ssh-bridge）：安装、启用、升级、卸载；Windows/Linux 部署；网页 Dashboard、HTTP API、板卡 CLI、串口/SSH Link、日志、Agent 锁、按钮/继电器、TFTP/NFS/Share、TCP 转发、共享入站 SSH、自升级与排障。用户要求安装/重装/升级/卸载 ssh-bridge，查看主页/使用说明，列本机或远端板子与通道，获取某块板子控制方法，或按其网页/API 实际操作通道时使用。
 ---
 
