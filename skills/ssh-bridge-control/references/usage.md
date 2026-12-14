@@ -191,21 +191,23 @@ curl -s -X POST -H "Content-Type: application/json" -d '{}' $BASE/reload
 
 ## 5. 板卡 CLI：`eadk_board.py`
 
-产品自带 Python3 标准库 CLI，Win/Linux 同一脚本：
+产品自带 Python3 标准库 CLI，Win/Linux 同一脚本。**控板优先用 CLI**；没有 Python、CLI 无对应子命令或执行失败时，才用前面章节的 curl/HTTP 兜底。
+
+允许 Python 时，`fetch_board_help.py` 会默认把 `eadk_board.py` 和 `eadk_board.md` 下载到当前工程目录；也可以手动下载：
 
 ```bash
-curl.exe -sS -OJ "http://<host>:18081/share/tools/eadk_board.py"
-curl.exe -sS -OJ "http://<host>:18081/share/tools/eadk_board.md"
+curl.exe -s -OJ "http://<host>:<port>/share/tools/eadk_board.py"
+curl.exe -s -OJ "http://<host>:<port>/share/tools/eadk_board.md"
 ```
 
-或在桥的 `/share/tools/` 下载。
+或在桥的 `/share/tools/` 下载。端口按实例替换，例如 `18100`；默认 `18081`。
 
 常用流程：
 
 ```bash
 python eadk_board.py discover
 python eadk_board.py -B http://<host>:18081 scan
-python eadk_board.py -B http://<host>:18081 list
+python eadk_board.py -B http://<host>:18081 -b <板名> list
 python eadk_board.py -B http://<host>:18081 -b <板名> state
 python eadk_board.py -B http://<host>:18081 -b <板名> probe
 python eadk_board.py -B http://<host>:18081 -b <板名> ensure
