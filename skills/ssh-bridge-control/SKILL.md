@@ -233,25 +233,28 @@ python "<skill>\scripts\install_ssh_bridge.py" --uninstall `
 
 ## 4. 查板子 / 通道 / 单板手册
 
-安装或连接后先查运行时，不要猜名字：
+**取单板控制方法时自动列板：** 用户说“获取 `<板子>` 的控制方法/操作方法”时，直接运行 `fetch_board_help.py`。脚本会先自动读取 `/boards`，列出并校验板子/通道名称，再取 `/agent-help/<name>`；不需要用户额外说“先列出板子和通道”，也不要在用户给出名称后跳过校验直接猜。
 
 ```powershell
-# 本机
-python "<skill>\scripts\list_bridges.py"
-
-# 远端（SSH 免密；在远端 localhost 查询）
-python "<skill>\scripts\list_bridges.py" --ssh yanggan@10.168.21.168
-
-# 远端 HTTP 直连
-python "<skill>\scripts\list_bridges.py" --base-url http://10.168.21.168:18081
-
-# 取某块板子的控制方法（新版有 /agent-help/<name>）
+# 本机：自动列板 → 校验名称 → 取控制方法
 python "<skill>\scripts\fetch_board_help.py" --board ok3568 --out ".\ok3568-控制方法.md"
+
+# 远端：自动列板 → 校验名称 → 取控制方法（SSH 免密，在远端 localhost 查询）
+python "<skill>\scripts\fetch_board_help.py" --ssh yanggan@10.168.21.168 `
+  --board rk3399 --out ".\rk3399-控制方法.md"
+
+# 只知道机器、不知道板子名：只列板子和通道，再由用户选择
+python "<skill>\scripts\fetch_board_help.py" --ssh yanggan@10.168.21.168
+
+# 需要看 enabled/running 等运行状态时再用 list_bridges.py
+python "<skill>\scripts\list_bridges.py" --ssh yanggan@10.168.21.168
 ```
 
+- `fetch_board_help.py` 的 `--board` 支持大小写不敏感和唯一部分匹配；命中多个会列出候选并返回非零，不会拿别的通道代替。
+- 远端也可用 `--base-url http://10.168.21.168:18081` 直连 HTTP。
 - `list_bridges.py` 合并 `/status` 与 `/boards`，会显示“已启用但未运行”的通道；`--json` 给程序用。
 - 旧版本没有 `/agent-help/<name>` 时返回 404；先用 `/help` 或升级。
-- 没有对应板子时如实说“未发现”，不要拿别的通道代替。
+- 没有对应板子时如实说“未发现”，不要猜名字。
 
 ## 5. 网页和桌面端怎么用
 
@@ -388,7 +391,7 @@ python eadk_board.py -B http://<host>:18081 -b ok3568 put ./rootfs.ext4 ok3568/r
 - `references/design-paths.md`：配置查找顺序、安装路径、升级白名单的设计依据。
 - `scripts/install_ssh_bridge.py`：安装/升级/卸载入口。
 - `scripts/list_bridges.py`：列本机/远端板子与 SSH 通道。
-- `scripts/fetch_board_help.py`：抓取单板控制方法。
+- `scripts/fetch_board_help.py`：自动列板、校验名称并抓取单板控制方法。
 
 ## 11. 安全边界
 

@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Fetch one board's ssh-bridge control help (Markdown/text) and optionally save it."""
+"""List boards/links and fetch one board's control help.
+
+With --board, the board name is checked against /boards first. If the name
+matches one board/link exactly (or only one partial match exists), its help is
+fetched from /agent-help/<name>. Without --board, the inventory is printed.
+"""
 from __future__ import annotations
 
 import argparse
+import json
 import shlex
 import subprocess
 import sys
@@ -32,9 +38,58 @@ def fetch_ssh(host: str, ssh_port: int, port: int, path: str, timeout: int) -> s
     return proc.stdout
 
 
+def fetch_text(args, path: str) -> str:
+    if args.ssh:
+        return fetch_ssh(args.ssh, args.ssh_port, args.port, path, args.timeout)
+    return fetch_http(args.base_url.rstrip("/") + path, args.timeout)
+
+
+def fetch_json(args, path: str) -> dict:
+    return json.loads(fetch_text(args, path))
+
+
+def inventory(data: dict):
+    entries = []
+    seen = set()
+    for kind, key in (("board", "boards"), ("link", "links")):
+        for item in data.get(key, []) or []:
+            name = str(item.get("name") or item.get("board_name") or "")
+            if name and name not in seen:
+                seen.add(name)
+                entries.append((name, kind))
+    return entries
+
+
+def print_inventory(entries) -> None:
+    for kind, label in (("board", "Boards"), ("link", "Links")):
+        items = [name for name, item_kind in entries if item_kind == kind]
+        print(f"{label} ({len(items)}):")
+        if not items:
+            print("  (none)")
+            continue
+        for name in items:
+            print(f"  {name}")
+
+
+def resolve_board(name: str, entries):
+    lowered = name.lower()
+    exact = [item for item in entries if item[0].lower() == lowered]
+    if exact:
+        return exact[0][0], []
+    partial = [
+        item for item in entries
+        if lowered in item[0].lower() or item[0].lower() in lowered
+    ]
+    if len(partial) == 1:
+        return partial[0][0], []
+    return None, [item[0] for item in partial]
+
+
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Fetch ssh-bridge per-board control help")
-    parser.add_argument("--board", required=True, help="board/channel name, e.g. ok3568")
+    parser = argparse.ArgumentParser(
+        description="List ssh-bridge boards/links and fetch one board's control help"
+    )
+    parser.add_argument("--board", help="board/link name; omit to only list boards and links")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--base-url", help="HTTP base URL, default http://127.0.0.1:18081")
     source.add_argument("--ssh", help="SSH host, e.g. yanggan@10.168.21.168; query its localhost")
@@ -45,12 +100,47 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if not args.base_url and not args.ssh:
         args.base_url = f"http://127.0.0.1:{args.port}"
-    path = "/agent-help/" + urllib.parse.quote(args.board, safe="")
+
+    entries = []
+    inventory_error = ""
     try:
-        if args.ssh:
-            text = fetch_ssh(args.ssh, args.ssh_port, args.port, path, args.timeout)
+        entries = inventory(fetch_json(args, "/boards"))
+    except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
+        inventory_error = str(exc)
+
+    if not args.board:
+        if inventory_error:
+            print(f"failed to list boards: {inventory_error}", file=sys.stderr)
+            return 1
+        source_text = f"ssh://{args.ssh}:{args.ssh_port}" if args.ssh else args.base_url.rstrip("/")
+        print(f"Source: {source_text}")
+        print_inventory(entries)
+        return 0
+
+    if inventory_error:
+        print(f"warning: could not list boards ({inventory_error}); using exact name",
+              file=sys.stderr)
+        board = args.board
+    else:
+        board, candidates = resolve_board(args.board, entries)
+        if not board:
+            print(f"未发现板子/通道: {args.board}", file=sys.stderr)
+            if candidates:
+                print("匹配到多个，请使用其中一个完整名称：", file=sys.stderr)
+                for name in candidates:
+                    print(f"  {name}", file=sys.stderr)
+            else:
+                print("当前板子/通道：", file=sys.stderr)
+                print_inventory(entries)
+            return 2
+        if board != args.board:
+            print(f"resolved: {args.board} -> {board}", file=sys.stderr)
         else:
-            text = fetch_http(args.base_url.rstrip("/") + path, args.timeout)
+            print(f"found: {board}", file=sys.stderr)
+
+    path = "/agent-help/" + urllib.parse.quote(board, safe="")
+    try:
+        text = fetch_text(args, path)
     except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
         print(f"failed: {exc}", file=sys.stderr)
         return 1
