@@ -204,6 +204,8 @@ def main(argv=None) -> int:
             print(f"found: {board}", file=sys.stderr)
 
     path = "/agent-help/" + urllib.parse.quote(board, safe="")
+    if args.download_tools:
+        download_tools(args)
     try:
         text = fetch_text(args, path)
     except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
@@ -225,8 +227,6 @@ def main(argv=None) -> int:
         print(f"saved: {out_path} ({len(text.encode('utf-8'))} bytes)")
     else:
         sys.stdout.write(text)
-    if args.download_tools:
-        download_tools(args)
     return 0
 
 
