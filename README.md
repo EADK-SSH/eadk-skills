@@ -6,7 +6,7 @@ EADK 的 Agent Skills 集合，支持通过 `npx skills add` 一键安装，也�
 
 | Skill | 说明 |
 |-------|------|
-| [ssh-bridge](skills/ssh-bridge/) | EADK SSH Bridge 完整使用：安装、启用、升级、卸载；网页/HTTP/CLI 控板、串口/SSH Link、日志、锁、按钮/继电器、TFTP/NFS/Share、TCP 转发、入站 SSH、自升级与排障 |
+| [ssh-bridge-control](skills/ssh-bridge-control/) | EADK SSH Bridge 完整使用：安装、启用、升级、卸载；网页/HTTP/CLI 控板、串口/SSH Link、日志、锁、按钮/继电器、TFTP/NFS/Share、TCP 转发、入站 SSH、自升级与排障 |
 
 ## 安装（不依赖 npx）
 
@@ -16,27 +16,27 @@ Linux / macOS 下载并安装：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/EADK-SSH/eadk-skills/main/install_skill.py -o /tmp/install_skill.py
-python3 /tmp/install_skill.py --skill ssh-bridge
+python3 /tmp/install_skill.py --skill ssh-bridge-control
 ```
 
 Windows PowerShell：
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/EADK-SSH/eadk-skills/main/install_skill.py -OutFile "$env:TEMP\install_skill.py"
-python "$env:TEMP\install_skill.py" --skill ssh-bridge
+python "$env:TEMP\install_skill.py" --skill ssh-bridge-control
 ```
 
 已经从 Git 仓库取得源码时，直接运行本地文件，不需要联网下载 Skill：
 
 ```bash
 git clone https://github.com/EADK-SSH/eadk-skills.git
-python eadk-skills/install_skill.py --skill ssh-bridge
+python eadk-skills/install_skill.py --skill ssh-bridge-control
 ```
 
 默认安装到当前用户的 `~/.agents/skills`。如果 Agent 使用自定义目录：
 
 ```bash
-python install_skill.py --skill ssh-bridge --dest "/path/to/agent/skills"
+python install_skill.py --skill ssh-bridge-control --dest "/path/to/agent/skills"
 python install_skill.py --all
 python install_skill.py --list
 ```
@@ -44,7 +44,7 @@ python install_skill.py --list
 网络受限时可显式指定镜像前缀：
 
 ```bash
-EADK_SKILLS_MIRROR="https://gh-proxy.com" python3 install_skill.py --skill ssh-bridge
+EADK_SKILLS_MIRROR="https://gh-proxy.com" python3 install_skill.py --skill ssh-bridge-control
 ```
 
 ## 安装（有 npx 时）
@@ -58,13 +58,13 @@ npx skills add EADK-SSH/eadk-skills --list
 安装指定 Skill 到当前用户：
 
 ```bash
-npx skills add EADK-SSH/eadk-skills --skill ssh-bridge -g
+npx skills add EADK-SSH/eadk-skills --skill ssh-bridge-control -g
 ```
 
 也可以使用 `@skill` 简写：
 
 ```bash
-npx skills add EADK-SSH/eadk-skills@ssh-bridge -g
+npx skills add EADK-SSH/eadk-skills@ssh-bridge-control -g
 ```
 
 安装仓库内全部 Skill：
@@ -84,7 +84,7 @@ eadk-skills/
 ├── .gitignore
 ├── install_skill.py
 └── skills/
-    └── ssh-bridge/
+    └── ssh-bridge-control/
         ├── SKILL.md
         ├── references/
         │   ├── design-paths.md
