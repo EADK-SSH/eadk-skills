@@ -4,8 +4,9 @@
 The request order is /agent-help, /boards, then /agent-help/<board>. The board
 name is checked against the global manual and /boards first. If the name matches
 one board/link exactly (or only one partial match exists), its help is saved to
-<board>-控制方法.md in the current directory by default. Without --board, the
-inventory is printed.
+<board>-控制方法.md in the current directory by default. When Python is being
+used, eadk_board.py and eadk_board.md are downloaded to the current directory
+(use --no-tools to skip). Without --board, the inventory is printed.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ import urllib.parse
 import urllib.request
 
 DEFAULT_PORT = 18081
+TOOL_FILES = ("eadk_board.py", "eadk_board.md")
 
 
 def fetch_http(url: str, timeout: int) -> str:
@@ -103,6 +105,32 @@ def default_output(board: str) -> Path:
     return Path.cwd() / f"{safe}-控制方法.md"
 
 
+def download_tools(args):
+    out_dir = Path(args.tools_dir)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        print(f"warning: could not create tools dir {out_dir}: {exc}", file=sys.stderr)
+        return []
+    downloaded = []
+    for name in TOOL_FILES:
+        try:
+            text = fetch_text(args, f"/share/tools/{name}")
+        except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
+            print(f"warning: could not download {name}: {exc}", file=sys.stderr)
+            continue
+        path = out_dir / name
+        try:
+            with path.open("w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        except OSError as exc:
+            print(f"warning: could not save {path}: {exc}", file=sys.stderr)
+            continue
+        downloaded.append(path)
+        print(f"downloaded: {path} ({len(text.encode('utf-8'))} bytes)")
+    return downloaded
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="List ssh-bridge boards/links and fetch one board's control help"
@@ -118,6 +146,12 @@ def main(argv=None) -> int:
         "--out",
         help="output path; default: <board>-控制方法.md in current directory; use '-' for stdout",
     )
+    parser.add_argument("--tools-dir", default=".", help="directory for eadk_board.py/.md")
+    parser.add_argument(
+        "--no-tools", dest="download_tools", action="store_false",
+        help="do not download eadk_board.py/eadk_board.md",
+    )
+    parser.set_defaults(download_tools=True)
     args = parser.parse_args(argv)
     if not args.base_url and not args.ssh:
         args.base_url = f"http://127.0.0.1:{args.port}"
@@ -191,6 +225,8 @@ def main(argv=None) -> int:
         print(f"saved: {out_path} ({len(text.encode('utf-8'))} bytes)")
     else:
         sys.stdout.write(text)
+    if args.download_tools:
+        download_tools(args)
     return 0
 
 

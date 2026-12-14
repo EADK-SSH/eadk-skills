@@ -251,6 +251,7 @@ python "<skill>\scripts\list_bridges.py" --ssh yanggan@10.168.21.168
 
 - `fetch_board_help.py` 的 `--board` 支持大小写不敏感和唯一部分匹配；命中多个会列出候选并返回非零，不会拿别的通道代替。
 - 请求顺序固定为 `/agent-help` → `/boards` → `/agent-help/<board>`；`/agent-help` 不可用时警告并继续用 `/boards`。
+- Python 可用时还会自动下载 `eadk_board.py` / `eadk_board.md` 到当前目录；后续控板优先用 CLI，curl 只作兜底（`--no-tools` 可跳过下载）。
 - 默认输出文件名为 `<规范化板子名>-控制方法.md`，位于当前工作目录；文件名中的非法字符会替换为 `_`。
 - 远端也可用 `--base-url http://10.168.21.168:18081` 直连 HTTP。
 - `list_bridges.py` 合并 `/status` 与 `/boards`，会显示“已启用但未运行”的通道；`--json` 给程序用。
@@ -339,22 +340,41 @@ curl -s -X POST -H "Content-Type: application/json" \
   -d '{"board":"ok3568","id":"<只使用 /actions 返回的 id>"}' $BASE/action
 ```
 
-## 7. 板卡 CLI
+## 7. 板卡 CLI（优先）与 curl 兜底
 
-产品自带 `eadk_board.py`（Python3 标准库，Win/Linux 同一脚本）：
+**控制优先级（必须）：**
 
-```bash
-curl.exe -sS -OJ "http://<host>:18081/share/tools/eadk_board.py"
-curl.exe -sS -OJ "http://<host>:18081/share/tools/eadk_board.md"
+1. 允许 Python 时，优先用 `eadk_board.py`；`fetch_board_help.py` 默认会把 `eadk_board.py` 和 `eadk_board.md` 下载到当前工程目录（`--no-tools` 可关闭）。
+2. 没有 Python、CLI 没有对应子命令，或 CLI 执行失败时，才用 curl/HTTP 兜底。
+3. 两条路径都以 `/agent-help` 和单板 `/agent-help/<board>` 为权威；不要猜按钮 id。
 
-python eadk_board.py discover
-python eadk_board.py -B http://<host>:18081 scan
-python eadk_board.py -B http://<host>:18081 -b ok3568 ensure
-python eadk_board.py -B http://<host>:18081 -b ok3568 agent_exec 'uname -a'
-python eadk_board.py -B http://<host>:18081 -b ok3568 put ./rootfs.ext4 ok3568/rootfs.ext4
+**下载（允许 Python 时必做）：**
+
+```powershell
+# Windows；端口按实际实例替换，例如 18100
+curl.exe -s -OJ "http://<host>:<port>/share/tools/eadk_board.py"
+curl.exe -s -OJ "http://<host>:<port>/share/tools/eadk_board.md"
 ```
 
-`command` 异步、`command_block` 短阻塞、`agent_exec` 需已在 shell；`bootlog` 清日志→重启→等特征；`put` 分片+MD5+重传。完整子命令见产品 `/share/tools/eadk_board.md`。
+```bash
+# Linux
+curl -s -OJ "http://<host>:<port>/share/tools/eadk_board.py"
+curl -s -OJ "http://<host>:<port>/share/tools/eadk_board.md"
+```
+
+下载后先读 `eadk_board.md`，再按以下顺序使用（示例 Base 为 `http://172.16.33.54:18100`）：
+
+```powershell
+python .\eadk_board.py -B http://172.16.33.54:18100 scan
+python .\eadk_board.py -B http://172.16.33.54:18100 -b 310P list
+python .\eadk_board.py -B http://172.16.33.54:18100 -b 310P ensure
+python .\eadk_board.py -B http://172.16.33.54:18100 -b 310P agent_exec "uname -a"
+```
+
+- `discover` 用于局域网找桥；`scan` 用于已知桥地址列通道；`-b` 指定板子，`-B` 指定桥 Base。
+- `command` 异步、`command_block` 短阻塞、`agent_exec` 需已在 shell；`bootlog` 清日志→重启→等特征；`put` 分片+MD5+重传。
+- 只有 CLI 不可用时，才改用第 6 节的 curl `/command`、`/command_block`、`/agent/exec` 等接口。
+- 完整子命令见下载后的 `eadk_board.md` 或产品 `/share/tools/eadk_board.md`。
 
 ## 8. 文件传输与远程访问
 
@@ -392,7 +412,7 @@ python eadk_board.py -B http://<host>:18081 -b ok3568 put ./rootfs.ext4 ok3568/r
 - `references/design-paths.md`：配置查找顺序、安装路径、升级白名单的设计依据。
 - `scripts/install_ssh_bridge.py`：安装/升级/卸载入口。
 - `scripts/list_bridges.py`：列本机/远端板子与 SSH 通道。
-- `scripts/fetch_board_help.py`：自动列板、校验名称，默认保存 `<board>-控制方法.md`。
+- `scripts/fetch_board_help.py`：自动列板、校验名称，默认保存 `<board>-控制方法.md`，并下载 `eadk_board.py` / `eadk_board.md`。
 
 ## 11. 安全边界
 
