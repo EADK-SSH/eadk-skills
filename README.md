@@ -107,7 +107,7 @@ eadk-skills/
 - Linux 默认使用 `.deb`/`.rpm` 包：程序在 `/usr/bin`，配置在 `/etc/ssh-bridge`，服务为 `ssh-bridge-manager.service`；只有显式 `--zip`/自定义目录才装到 `/opt` + `$HOME/.ssh-bridge`。
 - Windows 写当前用户登录自启；Linux 包由 systemd 启用并启动，便携 zip 才写 systemd/XDG autostart。
 - 安装后检查服务 active、`/health` 和主页，返回可访问地址。
-- 列出本机或远端主机的板子/SSH 通道；获取单板控制方法时自动列板、校验名称，并保存为 `<板子>-控制方法.md`。
+- 列出本机或远端主机的板子/SSH 通道；获取单板控制方法时先读 `/agent-help`、自动列板校验，并保存为 `<板子>-控制方法.md`。
 - 覆盖网页 Dashboard、HTTP API、板卡 CLI、日志、Agent 锁、按钮/继电器、TFTP/NFS/Share、TCP 转发、共享入站 SSH。
 - 升级支持产品自升级、Release 重装/回滚；Linux 包用 deb/rpm 升级；卸载默认保留用户配置，支持 `--purge-config`。
 - 附带 Linux glibc/运行库兼容性、Windows 提权、端口冲突、ZMODEM 等排障说明。

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """List boards/links and fetch one board's control help.
 
-With --board, the board name is checked against /boards first. If the name
-matches one board/link exactly (or only one partial match exists), its help is
-saved to <board>-控制方法.md in the current directory by default. Without
---board, the inventory is printed.
+The request order is /agent-help, /boards, then /agent-help/<board>. The board
+name is checked against the global manual and /boards first. If the name matches
+one board/link exactly (or only one partial match exists), its help is saved to
+<board>-控制方法.md in the current directory by default. Without --board, the
+inventory is printed.
 """
 from __future__ import annotations
 
@@ -63,6 +64,15 @@ def inventory(data: dict):
     return entries
 
 
+def help_names(text: str):
+    names = []
+    for match in re.finditer(r"/agent-help/([^\s)|`<>]+)", text or ""):
+        name = urllib.parse.unquote(match.group(1)).strip(".,;")
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
 def print_inventory(entries) -> None:
     for kind, label in (("board", "Boards"), ("link", "Links")):
         items = [name for name, item_kind in entries if item_kind == kind]
@@ -112,15 +122,25 @@ def main(argv=None) -> int:
     if not args.base_url and not args.ssh:
         args.base_url = f"http://127.0.0.1:{args.port}"
 
+    global_help = ""
+    try:
+        global_help = fetch_text(args, "/agent-help")
+        print(f"global-help: {len(global_help.encode('utf-8'))} bytes", file=sys.stderr)
+    except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
+        print(f"warning: could not fetch /agent-help ({exc})", file=sys.stderr)
+
     entries = []
     inventory_error = ""
     try:
         entries = inventory(fetch_json(args, "/boards"))
     except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
         inventory_error = str(exc)
+    for name in help_names(global_help):
+        if not any(name == existing for existing, _ in entries):
+            entries.append((name, "board"))
 
     if not args.board:
-        if inventory_error:
+        if inventory_error and not entries:
             print(f"failed to list boards: {inventory_error}", file=sys.stderr)
             return 1
         source_text = f"ssh://{args.ssh}:{args.ssh_port}" if args.ssh else args.base_url.rstrip("/")
@@ -128,7 +148,7 @@ def main(argv=None) -> int:
         print_inventory(entries)
         return 0
 
-    if inventory_error:
+    if inventory_error and not entries:
         print(f"warning: could not list boards ({inventory_error}); using exact name",
               file=sys.stderr)
         board = args.board
